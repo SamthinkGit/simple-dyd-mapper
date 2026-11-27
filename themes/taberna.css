@@ -1,0 +1,74 @@
+/* Tema A · Taberna — mesa de madera, latón y mapa de pergamino.
+   Extraído del prototipo (themes/prototipos-a-b-c.html). Raíz: clase .skin-a
+   Fuentes de Google: IM Fell English, IM Fell English SC, Alegreya Sans
+   Paleta del mapa en canvas:
+   a:{bg:'#b49a6c', hatch:'#6e5636', floor:'#efe2c4', wall:'#33241a', wallW:5, grid:'rgba(51,36,26,.17)', detail:'#33241a', water:'#8aa6a4', label:'#5a4128', font:'italic 15px "IM Fell English", Georgia, serif', upper:false}
+*/
+
+/* =====================================================
+   A · TABERNA — mesa de madera, latón y mapa de pergamino
+   ===================================================== */
+.skin-a{--wood:#231912;--wood2:#33251a;--brass:#c9a24a;--parch:#efe2c4;--ink:#f0e4c8;--muted:#b09a76;--danger:#d0533c;--line-a:rgba(201,162,74,.28);font-family:"Alegreya Sans",system-ui,sans-serif;color:var(--ink);background:var(--wood)}
+.dm.a{display:grid;grid-template-columns:272px minmax(0,1fr);height:100%}
+.a .side{background:linear-gradient(var(--wood2),var(--wood));border-right:1px solid var(--line-a);padding:18px 14px;display:flex;flex-direction:column;gap:18px;overflow:auto;min-height:0}
+.a .brand h2{font:400 23px/1.05 "IM Fell English SC",Georgia,serif;color:var(--brass);margin:0}
+.a .brand p{margin:5px 0 0;color:var(--muted);font-size:13px}
+.a h3{font:400 16px "IM Fell English SC",Georgia,serif;color:var(--brass);letter-spacing:.03em;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line-a);padding-bottom:6px}
+.a .row{padding:6px;border-radius:6px}
+.a .row:hover{background:rgba(201,162,74,.08)}
+.a .sw{width:16px;height:16px;border-radius:50%;background:var(--c);border:2px solid var(--parch);flex:none}
+.a .edot{width:10px;height:10px;border-radius:50%;background:var(--danger);margin:0 3px;flex:none}
+.a .row.off .edot{background:transparent;border:1.5px dashed var(--muted)}
+.a .nm{font-size:15px}
+.a .nm small{color:var(--muted);font-size:12px}
+.a .acts button{width:30px;height:30px;border-radius:6px;border:1px solid var(--line-a);background:transparent;color:var(--ink)}
+.a .acts button:hover{border-color:var(--brass)}
+.a .acts button.on{background:var(--brass);color:var(--wood);border-color:var(--brass)}
+.a .acts button.warn.on{background:var(--danger);border-color:var(--danger);color:#fff}
+.a .mini{display:flex;gap:4px;align-items:center;font:500 12px "Alegreya Sans",sans-serif;color:var(--brass);background:none;border:1px solid var(--line-a);border-radius:5px;padding:3px 7px;cursor:pointer}
+.a .link{background:none;border:0;color:var(--muted);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;padding:6px 6px 0}
+.a .foot{margin-top:auto;display:grid;gap:8px}
+.a .btn{display:flex;gap:8px;align-items:center;justify-content:center;font:500 14px "Alegreya Sans",sans-serif;padding:9px 12px;border-radius:7px;border:1px solid var(--brass);background:transparent;color:var(--brass);cursor:pointer}
+.a .btn.solid{background:var(--brass);color:var(--wood)}
+.a .mapcol{background:#170f0a;box-shadow:inset 0 0 0 6px #170f0a,inset 0 0 0 7px var(--line-a)}
+.a .zoom{position:absolute;right:14px;bottom:14px;display:grid;gap:4px}
+.a .zoom button{width:34px;height:34px;display:grid;place-items:center;border-radius:7px;border:1px solid var(--brass);background:var(--wood2);color:var(--brass);font:600 18px "Alegreya Sans";cursor:pointer}
+@container (max-width:640px){
+  .dm.a{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 46%}
+  .a .side{order:2;border-right:0;border-top:1px solid var(--line-a)}
+  .a .foot{grid-template-columns:1fr 1fr}
+}
+.skin-a .tok .disc{border:2px solid #231912;box-shadow:0 2px 0 rgba(0,0,0,.35);font-family:"IM Fell English SC",serif;font-size:16px;font-weight:400}
+.skin-a .tok .lbl{font:italic 13px "IM Fell English",Georgia,serif;color:#2b1d10;background:rgba(239,226,196,.92);padding:0 6px;border-radius:3px;box-shadow:0 1px 0 rgba(0,0,0,.25)}
+.skin-a .tok.me .disc{outline:2px solid #c9a24a;outline-offset:3px}
+.skin-a .enemy .dot{background:#a3271a;border:2px solid #231912}
+.skin-a .enemy.hiddenE .dot{background:rgba(239,226,196,.6);border:2px dashed #7a1a10}
+.skin-a .enemy.hiddenE .lbl{opacity:.6}
+.pl.a{position:absolute;inset:0}
+.pl.a .mapwrap{position:absolute;inset:0;background:#170f0a}
+.a .ptop{position:absolute;top:38px;left:10px;right:10px;display:flex;justify-content:space-between;gap:6px;pointer-events:none}
+.a .pill{background:rgba(35,25,18,.88);border:1px solid var(--line-a);color:var(--ink);font-size:12px;padding:4px 9px;border-radius:999px;display:flex;gap:6px;align-items:center}
+.a .pill i{width:7px;height:7px;border-radius:50%;background:#7fd16b;animation:blink 2s infinite}
+.a .sheet{position:absolute;left:10px;right:10px;bottom:10px;background:var(--wood2);border:1px solid var(--line-a);border-radius:14px;padding:12px;display:grid;gap:8px;box-shadow:0 -6px 20px rgba(0,0,0,.35)}
+.a .who{display:flex;gap:10px;align-items:center}
+.a .me-dot{width:34px;height:34px;border-radius:50%;background:var(--c);border:2px solid var(--parch);flex:none}
+.a .mi{flex:1;min-width:0;display:grid}
+.a .mi b{font:400 19px "IM Fell English SC",Georgia,serif;color:var(--parch)}
+.a .mi small{color:var(--muted);font-size:12px}
+.a .sheet .btn{padding:7px 10px;font-size:13px}
+.a .tip{margin:0;font-size:13px;color:var(--muted);border-top:1px solid var(--line-a);padding-top:8px}
+.pl.a.is-locked .tip,.pl.a.is-dead .tip{color:#f2a08f}
+.skin-a .join{background:radial-gradient(circle at 50% 30%,#3a2a1d,#1a120c)}
+.skin-a .jcard{background:var(--parch);color:#2b1d10;padding:20px;border-radius:6px;box-shadow:0 0 0 4px #231912,0 0 0 5px var(--brass)}
+.skin-a .jcard h2{font:400 24px "IM Fell English SC",serif}
+.skin-a .jcard p{font:italic 15px "IM Fell English",serif}
+.skin-a .jcard label,.skin-a .jl{font-size:13px;font-weight:700}
+.skin-a .jcard input{border:1px solid #8a7350;background:#fbf4e3;border-radius:4px;color:#2b1d10}
+.skin-a .jgo{background:#231912;color:var(--brass);border:0;border-radius:5px}
+.skin-a .jback{color:#2b1d10}
+.modal.skin-a{background:rgba(5,4,3,.6)}
+.modal.skin-a .mcard{background:var(--wood2);border:1px solid var(--brass);border-radius:10px}
+.modal.skin-a h3{font:400 24px "IM Fell English SC",serif;color:var(--brass)}
+.modal.skin-a code{background:var(--wood);color:var(--ink);border-radius:5px}
+.modal.skin-a .qurl button{background:transparent;border:1px solid var(--brass);color:var(--brass);border-radius:6px}
+.modal.skin-a .mclose{background:var(--brass);color:var(--wood);border:0;border-radius:6px}

@@ -1,0 +1,906 @@
+<title>Simple DyD Mapper</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Barlow+Condensed:wght@500;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: chrome de página (cabecera + selector de prototipo) y un escenario con dos dispositivos: PC del DM y móvil del jugador. */
+:root{
+  --bg:#eef0f3; --surface:#ffffff; --fg:#14161b; --muted:#5a606c; --line:#d6dae1;
+  --accent:#0e7268; --accent-soft:rgba(14,114,104,.1);
+  --f-head:"Bricolage Grotesque",system-ui,sans-serif; --f-body:Inter,system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e1014; --surface:#171a20; --fg:#e7e9ee; --muted:#9aa1ad; --line:#2a2f38;
+  --accent:#34d1bf; --accent-soft:rgba(52,209,191,.12); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e1014; --surface:#171a20; --fg:#e7e9ee; --muted:#9aa1ad; --line:#2a2f38;
+  --accent:#34d1bf; --accent-soft:rgba(52,209,191,.12); color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 56px}
+.wrap{max-width:1300px;margin:0 auto;display:grid;gap:22px}
+.head{display:grid;gap:8px;max-width:760px}
+.head h1{font:700 clamp(28px,4vw,40px)/1.05 var(--f-head);margin:0;letter-spacing:-.01em;text-wrap:balance}
+.head p{margin:0;color:var(--muted);font-size:15px;line-height:1.55}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:720px){.tabs{grid-template-columns:1fr}}
+.tab{text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:14px 16px;cursor:pointer;display:grid;gap:3px;color:inherit;font:inherit}
+.tab:hover{border-color:var(--muted)}
+.tab[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:linear-gradient(var(--accent-soft),var(--accent-soft)),var(--surface)}
+.tab .k{font:600 11px var(--f-body);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.tab b{font:700 19px var(--f-head)}
+.tab span:last-child{color:var(--muted);font-size:13px;line-height:1.4}
+.tab:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tryline{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px;color:var(--muted)}
+.tryline .chip{border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:var(--surface)}
+.tryline label{display:flex;gap:6px;align-items:center;margin-left:auto;cursor:pointer}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px;align-items:start}
+@media (max-width:1040px){.stage{grid-template-columns:minmax(0,1fr)}}
+.flabel{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-size:13px;color:var(--muted);min-height:30px}
+.flabel b{color:var(--fg);font-weight:600}
+.flabel button{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:8px;padding:5px 10px;font:500 12px var(--f-body);cursor:pointer}
+.device-pc{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface);container-type:inline-size}
+.pc-bar{height:32px;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid var(--line)}
+.pc-bar i{width:10px;height:10px;border-radius:50%;background:var(--line)}
+.pc-bar code{margin:0 auto;font:12px var(--f-body);color:var(--muted);background:var(--bg);padding:3px 12px;border-radius:6px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.screen{height:620px;position:relative;overflow:hidden}
+@media (max-width:700px){.device-pc .screen{height:760px}}
+.phone-col{display:grid;justify-items:center}
+.phone-col .flabel{width:100%;max-width:300px}
+.device-phone{width:300px;max-width:100%;height:640px;border-radius:42px;border:10px solid #101114;background:#000;overflow:hidden;position:relative;box-shadow:0 18px 40px rgba(0,0,0,.18);container-type:inline-size}
+.device-phone .screen{height:100%}
+.notch{position:absolute;top:8px;left:50%;transform:translateX(-50%);width:84px;height:22px;background:#101114;border-radius:12px;z-index:50;pointer-events:none}
+
+/* ---------- Motor de mapa compartido ---------- */
+.mapcol{position:relative;min-width:0;min-height:0}
+.mapwrap{position:relative;min-width:0;min-height:0;overflow:hidden}
+.mapcol .mapwrap{position:absolute;inset:0}
+.vp{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.world{position:absolute;left:0;top:0;transform-origin:0 0}
+.world.anim{transition:transform .35s ease}
+.world canvas,.world .mapimg{position:absolute;left:0;top:0;display:block;pointer-events:none}
+.tokens{position:absolute;inset:0}
+.tok{position:absolute;transform:translate(-50%,-50%) scale(var(--inv,1));transition:left .7s cubic-bezier(.2,.7,.2,1),top .7s cubic-bezier(.2,.7,.2,1);z-index:3;display:grid;justify-items:center;touch-action:none}
+.tok.enemy{z-index:2}
+.tok.moving{transition:left 90ms linear,top 90ms linear}
+.tok.dragging{transition:none;z-index:10}
+.tok.grab{cursor:grab}.tok.dragging{cursor:grabbing}
+.tok .disc{width:32px;height:32px;border-radius:50%;background:var(--c);display:grid;place-items:center;position:relative;color:#fff;font-weight:700;font-size:14px}
+.tok .lbl{position:absolute;top:calc(100% + 5px);white-space:nowrap;font-size:11px;pointer-events:none;line-height:1.35}
+.tok.enemy .dot{width:14px;height:14px;border-radius:50%;position:relative}
+.tok.enemy::before{content:"";position:absolute;inset:-12px}
+.tok.enemy .lbl{font-size:10px;opacity:.85}
+.pl .tok.enemy .lbl{display:none}
+.bdg{position:absolute;display:none}
+.tok.locked .b-lock{display:grid;top:-6px;right:-8px;width:17px;height:17px;border-radius:50%;background:#111;color:#fff;place-items:center;border:1.5px solid #fff}
+.bdg .ic{width:10px;height:10px;stroke-width:2.4}
+.tok.dead .disc,.tok.dead .dot{filter:grayscale(1) brightness(.75)}
+.tok.dead .b-dead{display:grid;inset:0;place-items:center;color:#fff}
+.tok.dead .b-dead .ic{width:70%;height:70%;stroke-width:3}
+.tok.enter .disc,.tok.enter .dot{animation:pop .45s ease-out}
+.tok.shake .disc{animation:shake .4s}
+@keyframes pop{0%{transform:scale(.2);opacity:0}70%{transform:scale(1.15)}100%{transform:scale(1);opacity:1}}
+@keyframes shake{0%,100%{translate:0}25%{translate:-5px}75%{translate:5px}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes blink{50%{opacity:.25}}
+.cursors{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:20}
+.rcur{position:absolute;left:0;top:0;display:grid;justify-items:start;opacity:0;transition:opacity .25s,transform .12s linear}
+.rcur.on{opacity:1}
+.rcur svg{width:18px;height:18px;fill:var(--c);stroke:#fff;stroke-width:1.5;margin:12px 0 0 14px}
+.rcur span{background:var(--c);color:#fff;font:600 11px Inter,sans-serif;padding:2px 7px;border-radius:5px;margin:-2px 0 0 26px;white-space:nowrap}
+.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.row{display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0}
+.nm{flex:1;min-width:0;display:grid}
+.nm small{display:block}
+.acts{display:flex;gap:4px}
+.acts button{display:grid;place-items:center;cursor:pointer;padding:0}
+.row.dead .nm{text-decoration:line-through;opacity:.6}
+.sp{flex:1}
+
+/* ---------- Pantalla de entrada (todas las pieles) ---------- */
+.join{position:absolute;inset:0;z-index:40;display:grid;place-items:center;padding:44px 18px 18px}
+.jcard{width:100%;display:grid;gap:10px}
+.jcard h2{margin:0}
+.jcard p{margin:0 0 6px}
+.jcard input{width:100%;font:inherit;font-size:16px;padding:11px 12px}
+.sws{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.swb{aspect-ratio:1;max-width:100%;border-radius:50%;background:var(--c);border:3px solid transparent;cursor:pointer}
+.swb.on{box-shadow:0 0 0 2px currentColor}
+.jgo{font:inherit;font-weight:700;padding:12px;cursor:pointer;margin-top:6px}
+.jback{background:none;border:0;font:inherit;font-size:13px;cursor:pointer;text-decoration:underline;opacity:.8}
+
+/* ---------- Modal QR y toast ---------- */
+.modal{position:fixed;inset:0;background:rgba(5,6,8,.55);display:grid;place-items:center;z-index:100;padding:16px}
+.mcard{width:min(360px,100%);padding:22px;display:grid;gap:12px;justify-items:center;text-align:center}
+.mcard h3{margin:0}
+.mcard p{margin:0;font-size:14px;line-height:1.5}
+.qrbox{background:#fff;padding:12px;border-radius:10px;width:216px;height:216px;display:grid;place-items:center}
+.qrbox img,.qrbox canvas{display:block;width:192px;height:192px}
+.qurl{display:flex;gap:6px;width:100%;align-items:center}
+.qurl code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;padding:8px;text-align:left;user-select:all}
+.qurl button,.mclose{font:inherit;font-size:13px;font-weight:600;padding:8px 12px;cursor:pointer}
+.mclose{width:100%}
+.qnote{opacity:.7;font-size:12px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:.25s;z-index:200;max-width:calc(100% - 32px);text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* =====================================================
+   A · TABERNA — mesa de madera, latón y mapa de pergamino
+   ===================================================== */
+.skin-a{--wood:#231912;--wood2:#33251a;--brass:#c9a24a;--parch:#efe2c4;--ink:#f0e4c8;--muted:#b09a76;--danger:#d0533c;--line-a:rgba(201,162,74,.28);font-family:"Alegreya Sans",system-ui,sans-serif;color:var(--ink);background:var(--wood)}
+.dm.a{display:grid;grid-template-columns:272px minmax(0,1fr);height:100%}
+.a .side{background:linear-gradient(var(--wood2),var(--wood));border-right:1px solid var(--line-a);padding:18px 14px;display:flex;flex-direction:column;gap:18px;overflow:auto;min-height:0}
+.a .brand h2{font:400 23px/1.05 "IM Fell English SC",Georgia,serif;color:var(--brass);margin:0}
+.a .brand p{margin:5px 0 0;color:var(--muted);font-size:13px}
+.a h3{font:400 16px "IM Fell English SC",Georgia,serif;color:var(--brass);letter-spacing:.03em;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line-a);padding-bottom:6px}
+.a .row{padding:6px;border-radius:6px}
+.a .row:hover{background:rgba(201,162,74,.08)}
+.a .sw{width:16px;height:16px;border-radius:50%;background:var(--c);border:2px solid var(--parch);flex:none}
+.a .edot{width:10px;height:10px;border-radius:50%;background:var(--danger);margin:0 3px;flex:none}
+.a .row.off .edot{background:transparent;border:1.5px dashed var(--muted)}
+.a .nm{font-size:15px}
+.a .nm small{color:var(--muted);font-size:12px}
+.a .acts button{width:30px;height:30px;border-radius:6px;border:1px solid var(--line-a);background:transparent;color:var(--ink)}
+.a .acts button:hover{border-color:var(--brass)}
+.a .acts button.on{background:var(--brass);color:var(--wood);border-color:var(--brass)}
+.a .acts button.warn.on{background:var(--danger);border-color:var(--danger);color:#fff}
+.a .mini{display:flex;gap:4px;align-items:center;font:500 12px "Alegreya Sans",sans-serif;color:var(--brass);background:none;border:1px solid var(--line-a);border-radius:5px;padding:3px 7px;cursor:pointer}
+.a .link{background:none;border:0;color:var(--muted);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;padding:6px 6px 0}
+.a .foot{margin-top:auto;display:grid;gap:8px}
+.a .btn{display:flex;gap:8px;align-items:center;justify-content:center;font:500 14px "Alegreya Sans",sans-serif;padding:9px 12px;border-radius:7px;border:1px solid var(--brass);background:transparent;color:var(--brass);cursor:pointer}
+.a .btn.solid{background:var(--brass);color:var(--wood)}
+.a .mapcol{background:#170f0a;box-shadow:inset 0 0 0 6px #170f0a,inset 0 0 0 7px var(--line-a)}
+.a .zoom{position:absolute;right:14px;bottom:14px;display:grid;gap:4px}
+.a .zoom button{width:34px;height:34px;display:grid;place-items:center;border-radius:7px;border:1px solid var(--brass);background:var(--wood2);color:var(--brass);font:600 18px "Alegreya Sans";cursor:pointer}
+@container (max-width:640px){
+  .dm.a{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 46%}
+  .a .side{order:2;border-right:0;border-top:1px solid var(--line-a)}
+  .a .foot{grid-template-columns:1fr 1fr}
+}
+.skin-a .tok .disc{border:2px solid #231912;box-shadow:0 2px 0 rgba(0,0,0,.35);font-family:"IM Fell English SC",serif;font-size:16px;font-weight:400}
+.skin-a .tok .lbl{font:italic 13px "IM Fell English",Georgia,serif;color:#2b1d10;background:rgba(239,226,196,.92);padding:0 6px;border-radius:3px;box-shadow:0 1px 0 rgba(0,0,0,.25)}
+.skin-a .tok.me .disc{outline:2px solid #c9a24a;outline-offset:3px}
+.skin-a .enemy .dot{background:#a3271a;border:2px solid #231912}
+.skin-a .enemy.hiddenE .dot{background:rgba(239,226,196,.6);border:2px dashed #7a1a10}
+.skin-a .enemy.hiddenE .lbl{opacity:.6}
+.pl.a{position:absolute;inset:0}
+.pl.a .mapwrap{position:absolute;inset:0;background:#170f0a}
+.a .ptop{position:absolute;top:38px;left:10px;right:10px;display:flex;justify-content:space-between;gap:6px;pointer-events:none}
+.a .pill{background:rgba(35,25,18,.88);border:1px solid var(--line-a);color:var(--ink);font-size:12px;padding:4px 9px;border-radius:999px;display:flex;gap:6px;align-items:center}
+.a .pill i{width:7px;height:7px;border-radius:50%;background:#7fd16b;animation:blink 2s infinite}
+.a .sheet{position:absolute;left:10px;right:10px;bottom:10px;background:var(--wood2);border:1px solid var(--line-a);border-radius:14px;padding:12px;display:grid;gap:8px;box-shadow:0 -6px 20px rgba(0,0,0,.35)}
+.a .who{display:flex;gap:10px;align-items:center}
+.a .me-dot{width:34px;height:34px;border-radius:50%;background:var(--c);border:2px solid var(--parch);flex:none}
+.a .mi{flex:1;min-width:0;display:grid}
+.a .mi b{font:400 19px "IM Fell English SC",Georgia,serif;color:var(--parch)}
+.a .mi small{color:var(--muted);font-size:12px}
+.a .sheet .btn{padding:7px 10px;font-size:13px}
+.a .tip{margin:0;font-size:13px;color:var(--muted);border-top:1px solid var(--line-a);padding-top:8px}
+.pl.a.is-locked .tip,.pl.a.is-dead .tip{color:#f2a08f}
+.skin-a .join{background:radial-gradient(circle at 50% 30%,#3a2a1d,#1a120c)}
+.skin-a .jcard{background:var(--parch);color:#2b1d10;padding:20px;border-radius:6px;box-shadow:0 0 0 4px #231912,0 0 0 5px var(--brass)}
+.skin-a .jcard h2{font:400 24px "IM Fell English SC",serif}
+.skin-a .jcard p{font:italic 15px "IM Fell English",serif}
+.skin-a .jcard label,.skin-a .jl{font-size:13px;font-weight:700}
+.skin-a .jcard input{border:1px solid #8a7350;background:#fbf4e3;border-radius:4px;color:#2b1d10}
+.skin-a .jgo{background:#231912;color:var(--brass);border:0;border-radius:5px}
+.skin-a .jback{color:#2b1d10}
+.modal.skin-a{background:rgba(5,4,3,.6)}
+.modal.skin-a .mcard{background:var(--wood2);border:1px solid var(--brass);border-radius:10px}
+.modal.skin-a h3{font:400 24px "IM Fell English SC",serif;color:var(--brass)}
+.modal.skin-a code{background:var(--wood);color:var(--ink);border-radius:5px}
+.modal.skin-a .qurl button{background:transparent;border:1px solid var(--brass);color:var(--brass);border-radius:6px}
+.modal.skin-a .mclose{background:var(--brass);color:var(--wood);border:0;border-radius:6px}
+
+/* =====================================================
+   B · TÁCTICO — plano de batalla, HUD y coordenadas
+   ===================================================== */
+.skin-b{--navy:#06121e;--panel:#0a1b2a;--cyan:#5fd4ff;--amber:#ffb547;--txt:#cfe6f2;--dim:#6a8aa0;--danger:#ff5d5d;--line-b:rgba(95,212,255,.2);font-family:"JetBrains Mono",ui-monospace,monospace;color:var(--txt);background:var(--navy)}
+.dm.b{display:grid;grid-template-rows:42px minmax(0,1fr) 30px;height:100%}
+.b .hud{display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:1px solid var(--line-b);font-size:12px;letter-spacing:.06em;min-width:0}
+.b .hud b{font:700 20px "Barlow Condensed",sans-serif;color:var(--cyan);letter-spacing:.1em}
+.b .dimt{color:var(--dim);white-space:nowrap}
+.b .live{color:var(--amber);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.b .live::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--amber);animation:blink 1.6s infinite}
+.b .hbtn{display:flex;align-items:center;gap:6px;background:transparent;border:1px solid var(--line-b);color:var(--cyan);font:600 11px "JetBrains Mono",monospace;letter-spacing:.08em;padding:6px 10px;cursor:pointer;white-space:nowrap}
+.b .hbtn:hover{background:rgba(95,212,255,.1)}
+.b .body{display:grid;grid-template-columns:minmax(0,1fr) 276px;min-height:0}
+.b .side{border-left:1px solid var(--line-b);display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.b .tabsb{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line-b)}
+.b .tabsb button{font:700 15px "Barlow Condensed",sans-serif;letter-spacing:.08em;padding:11px 6px;color:var(--dim);background:none;border:0;border-bottom:2px solid transparent;cursor:pointer}
+.b .tabsb button.on{color:var(--cyan);border-bottom-color:var(--cyan)}
+.b .side .list{overflow:auto;flex:1;padding:4px 8px;align-content:start}
+.b .row{padding:9px 4px;border-bottom:1px dashed var(--line-b)}
+.b .row:hover{background:rgba(95,212,255,.05)}
+.b .sw{width:12px;height:12px;border:2px solid var(--c);box-shadow:0 0 8px var(--c);border-radius:50%;flex:none}
+.b .edot{width:9px;height:9px;border-radius:50%;background:var(--danger);box-shadow:0 0 8px var(--danger);margin:0 2px;flex:none}
+.b .row.off .edot{background:transparent;box-shadow:none;border:1.5px dashed var(--danger)}
+.b .nm{font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.b .nm small{color:var(--dim);font-size:10px}
+.b .acts button{width:28px;height:28px;border:1px solid var(--line-b);background:transparent;color:var(--txt)}
+.b .acts button.on{background:var(--cyan);border-color:var(--cyan);color:var(--navy)}
+.b .acts button.warn.on{background:var(--danger);border-color:var(--danger)}
+.b .sidefoot{display:grid;grid-template-columns:1fr auto;gap:6px;padding:8px;border-top:1px solid var(--line-b)}
+.b .sidefoot .hbtn{justify-content:center}
+.b .status{display:flex;gap:18px;align-items:center;padding:0 12px;border-top:1px solid var(--line-b);font-size:11px;color:var(--dim);letter-spacing:.05em;white-space:nowrap;overflow:hidden}
+.b .status [data-cell]{color:var(--cyan)}
+.b .zoom{position:absolute;left:12px;bottom:12px;display:flex;gap:4px}
+.b .zoom button{width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--line-b);background:rgba(6,18,30,.85);color:var(--cyan);font:600 16px "JetBrains Mono";cursor:pointer}
+@container (max-width:640px){
+  .b .body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 44%}
+  .b .side{border-left:0;border-top:1px solid var(--line-b)}
+  .b .dimt,.b .hbtn span{display:none}
+  .b .status span:nth-child(2){display:none}
+}
+.skin-b .tok .disc{background:rgba(6,18,30,.88);border:2px solid var(--c);color:var(--c);font:600 13px "JetBrains Mono",monospace;box-shadow:0 0 12px var(--c)}
+.skin-b .tok .lbl{font:600 10px "JetBrains Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:#cfe6f2;background:rgba(6,18,30,.85);border:1px solid rgba(95,212,255,.3);padding:1px 5px}
+.skin-b .tok.me .disc::after{content:"";position:absolute;inset:-8px;border:1.5px dashed var(--c);border-radius:50%;animation:spin 7s linear infinite}
+.skin-b .enemy .dot{background:#ff5d5d;box-shadow:0 0 10px #ff5d5d,0 0 0 2px rgba(6,18,30,.9)}
+.skin-b .enemy.hiddenE .dot{background:transparent;box-shadow:none;border:1.5px dashed #ff5d5d}
+.skin-b .tok .lbl{color:#cfe6f2}
+.pl.b{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.pl.b .hud{padding:38px 12px 10px;border-bottom:1px solid var(--line-b);display:flex;gap:8px;align-items:center;background:var(--panel)}
+.pl.b .me-dot{width:12px;height:12px;border-radius:50%;border:2px solid var(--c);box-shadow:0 0 8px var(--c);flex:none}
+.pl.b .hud b{font:700 18px "Barlow Condensed",sans-serif;letter-spacing:.08em;text-transform:uppercase}
+.pl.b .st{margin-left:auto;font-size:10px;letter-spacing:.08em;color:var(--navy);background:var(--cyan);padding:2px 6px;text-transform:uppercase}
+.pl.b.is-locked .st{background:var(--amber)}
+.pl.b.is-dead .st{background:var(--danger);color:#fff}
+.pl.b .foot{display:flex;gap:8px;align-items:center;padding:10px 12px 14px;border-top:1px solid var(--line-b);font-size:11px;background:var(--panel)}
+.pl.b .foot [data-me-cell]{color:var(--cyan)}
+.pl.b .foot [data-seen]{color:var(--dim);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl.b .alert{position:absolute;left:12px;right:12px;bottom:62px;padding:9px 10px;font-size:11px;letter-spacing:.04em;border:1px solid var(--amber);color:var(--amber);background:rgba(6,18,30,.92);display:none;text-transform:uppercase}
+.pl.b.is-locked .alert{display:block}
+.pl.b.is-dead .alert{display:block;border-color:var(--danger);color:var(--danger)}
+.skin-b .join{background:var(--navy);background-image:linear-gradient(rgba(95,212,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(95,212,255,.07) 1px,transparent 1px);background-size:24px 24px}
+.skin-b .jcard{border:1px solid var(--line-b);background:var(--panel);padding:18px}
+.skin-b .jcard h2{font:700 24px "Barlow Condensed",sans-serif;letter-spacing:.08em;color:var(--cyan);text-transform:uppercase}
+.skin-b .jcard p,.skin-b .jcard label,.skin-b .jl{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.skin-b .jcard input{background:var(--navy);border:1px solid var(--line-b);color:var(--txt);font-family:"JetBrains Mono",monospace}
+.skin-b .swb{border-radius:0}
+.skin-b .jgo{background:var(--cyan);color:var(--navy);border:0;font-family:"Barlow Condensed";font-size:17px;letter-spacing:.08em;text-transform:uppercase}
+.skin-b .jback{color:var(--dim)}
+.modal.skin-b .mcard{background:var(--panel);border:1px solid var(--cyan)}
+.modal.skin-b h3{font:700 24px "Barlow Condensed",sans-serif;letter-spacing:.08em;color:var(--cyan);text-transform:uppercase}
+.modal.skin-b p{font-size:12px;color:var(--dim)}
+.modal.skin-b .qrbox{border-radius:0;box-shadow:0 0 0 1px var(--cyan),0 0 24px rgba(95,212,255,.35)}
+.modal.skin-b code{background:var(--navy);color:var(--cyan);border:1px solid var(--line-b)}
+.modal.skin-b .qurl button{background:transparent;border:1px solid var(--cyan);color:var(--cyan);font-family:"JetBrains Mono"}
+.modal.skin-b .mclose{background:var(--cyan);color:var(--navy);border:0;font-family:"JetBrains Mono"}
+
+/* =====================================================
+   C · LIENZO — herramienta tipo Figma, paneles flotantes
+   ===================================================== */
+.skin-c{--canvas:#e7e9ed;--panel:#ffffff;--ink:#1d2230;--muted:#6b7280;--line-c:#e3e5ea;--blue:#2f6bff;--danger:#e5484d;--hover:#f2f3f6;font-family:Inter,system-ui,sans-serif;color:var(--ink);background:var(--canvas)}
+.dm.c{position:relative;height:100%}
+.c .mapwrap{position:absolute;inset:0}
+.c .float{position:absolute;background:var(--panel);border:1px solid var(--line-c);border-radius:12px;box-shadow:0 8px 24px rgba(16,24,40,.12)}
+.c .layers{left:12px;top:12px;width:240px;max-height:calc(100% - 92px);display:flex;flex-direction:column;overflow:hidden}
+.c .lh{padding:12px 14px;border-bottom:1px solid var(--line-c);display:grid;gap:2px}
+.c .lh b{font-size:14px;font-weight:600}
+.c .lh small{color:var(--muted);font-size:12px;display:flex;align-items:center;gap:6px}
+.c .lh small::before{content:"";width:7px;height:7px;border-radius:50%;background:#22a06b}
+.c .groups{overflow:auto;padding:4px 6px 8px}
+.c .gh{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:10px 8px 4px}
+.c .gh .tiny{margin-left:auto;width:22px;height:22px;display:grid;place-items:center;border:0;background:var(--hover);border-radius:6px;color:var(--ink);cursor:pointer}
+.c .row{padding:5px 6px 5px 8px;border-radius:8px;font-size:13px;gap:8px}
+.c .row:hover{background:var(--hover)}
+.c .sw{width:20px;height:20px;border-radius:50%;background:var(--c);border:2px solid #fff;box-shadow:0 0 0 1px var(--line-c);flex:none}
+.c .edot{width:10px;height:10px;border-radius:50%;background:var(--danger);margin:0 5px;flex:none}
+.c .row.off .edot{background:#fff;border:1.5px dashed #9aa0aa}
+.c .row.off .nm{color:var(--muted)}
+.c .nm small{color:var(--muted);font-size:11px}
+.c .acts button{width:26px;height:26px;border-radius:6px;border:0;background:transparent;color:var(--muted)}
+.c .acts button:hover{background:#e9ebef;color:var(--ink)}
+.c .acts button.on{color:var(--blue);background:#eaf0ff}
+.c .acts button.warn.on{color:var(--danger);background:#fdecec}
+.c .topright{right:12px;top:12px;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 14px}
+.c .avs{display:flex}
+.c .av{width:28px;height:28px;border-radius:50%;background:var(--c);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:600;border:2px solid #fff;margin-left:-7px}
+.c .av.dmv{background:var(--ink)}
+.c .primary{background:var(--blue);color:#fff;border:0;border-radius:8px;padding:8px 12px;font:600 13px Inter,sans-serif;cursor:pointer;display:flex;gap:6px;align-items:center}
+.c .toolbar{left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:2px;padding:5px;white-space:nowrap}
+.c .tb{height:34px;min-width:34px;padding:0 10px;border:0;background:transparent;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;font:500 13px Inter,sans-serif;color:var(--ink);cursor:pointer}
+.c .tb:hover{background:var(--hover)}
+.c .tsep{width:1px;height:20px;background:var(--line-c);margin:0 4px}
+.c [data-zoom]{font-size:12px;min-width:42px;text-align:center;color:var(--muted);font-variant-numeric:tabular-nums}
+@container (max-width:640px){
+  .c .layers{top:auto;bottom:66px;max-height:42%;width:calc(100% - 24px)}
+  .c .tb .tl{display:none}
+  .c .topright{padding-left:10px}
+}
+.skin-c .tok .disc{border:3px solid #fff;box-shadow:0 2px 8px rgba(16,24,40,.3)}
+.skin-c .tok .lbl{background:var(--c);color:#fff;font:600 11px Inter,sans-serif;padding:2px 7px;border-radius:5px}
+.skin-c .tok.me .disc{box-shadow:0 0 0 2px #fff,0 0 0 5px var(--c),0 4px 10px rgba(0,0,0,.25)}
+.skin-c .enemy .dot{background:#e5484d;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.skin-c .enemy .lbl{background:#1d2230;color:#fff;padding:1px 6px;border-radius:4px}
+.skin-c .enemy.hiddenE .dot{background:#fff;border:2px dashed #8a909c;box-shadow:none}
+.skin-c .enemy.hiddenE .lbl{background:#8a909c}
+.pl.c{position:absolute;inset:0}
+.pl.c .mapwrap{position:absolute;inset:0}
+.c .pill{position:absolute;top:38px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line-c);border-radius:999px;padding:5px 12px 5px 5px;display:flex;gap:8px;align-items:center;box-shadow:0 6px 18px rgba(16,24,40,.14);white-space:nowrap;font-size:13px}
+.c .pill .me-dot{width:24px;height:24px;border-radius:50%;background:var(--c);border:2px solid #fff;box-shadow:0 0 0 1px var(--line-c)}
+.c .pill .st{color:var(--muted);font-size:12px}
+.c .seen{position:absolute;top:80px;left:50%;transform:translateX(-50%);font-size:11px;color:var(--muted);background:rgba(255,255,255,.85);padding:2px 8px;border-radius:999px;white-space:nowrap}
+.c .fab{position:absolute;right:14px;bottom:18px;width:48px;height:48px;border-radius:50%;border:0;background:var(--blue);color:#fff;display:grid;place-items:center;box-shadow:0 8px 20px rgba(47,107,255,.4);cursor:pointer}
+.c .fab .ic{width:22px;height:22px}
+.c .banner{position:absolute;left:14px;right:72px;bottom:18px;background:var(--ink);color:#fff;font-size:12px;line-height:1.35;padding:9px 12px;border-radius:10px;display:none}
+.pl.c.is-locked .banner,.pl.c.is-dead .banner{display:block}
+.pl.c.is-dead .banner{background:var(--danger)}
+.skin-c .join{background:var(--canvas);background-image:radial-gradient(#c8ccd4 1px,transparent 1px);background-size:16px 16px}
+.skin-c .jcard{background:#fff;border-radius:16px;padding:20px;box-shadow:0 10px 30px rgba(16,24,40,.12)}
+.skin-c .jcard h2{font-size:19px;font-weight:700}
+.skin-c .jcard p{color:var(--muted);font-size:13px}
+.skin-c .jcard label,.skin-c .jl{font-size:12px;font-weight:600}
+.skin-c .jcard input{border:1px solid var(--line-c);border-radius:10px;background:#fff;color:var(--ink)}
+.skin-c .jgo{background:var(--blue);color:#fff;border:0;border-radius:10px}
+.skin-c .jback{color:var(--muted)}
+.modal.skin-c .mcard{background:#fff;border-radius:16px;color:var(--ink)}
+.modal.skin-c h3{font-size:18px}
+.modal.skin-c p{color:var(--muted)}
+.modal.skin-c .qrbox{box-shadow:0 0 0 1px var(--line-c)}
+.modal.skin-c code{background:var(--hover);border-radius:8px;color:var(--ink)}
+.modal.skin-c .qurl button{background:#fff;border:1px solid var(--line-c);border-radius:8px;color:var(--ink)}
+.modal.skin-c .mclose{background:var(--blue);color:#fff;border:0;border-radius:10px}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+
+<div class="wrap">
+  <header class="head">
+    <h1>Simple DyD Mapper</h1>
+    <p>Tres prototipos visuales para elegir. Todos funcionan igual en el fondo: el DM ve el mapa entero y lo controla todo, y cada jugador ve el grupo y los enemigos que el DM ha revelado. La demo corre en local, pero las dos pantallas están conectadas para que notes el tiempo real.</p>
+  </header>
+
+  <nav class="tabs" aria-label="Prototipos">
+    <button class="tab" data-act="skin" data-skin="a" aria-pressed="true"><span class="k">Prototipo A</span><b>Taberna</b><span>Mesa de madera y mapa de pergamino. Panel lateral como una pantalla del DM.</span></button>
+    <button class="tab" data-act="skin" data-skin="b" aria-pressed="false"><span class="k">Prototipo B</span><b>Táctico</b><span>Plano de batalla con coordenadas por casilla, HUD y lectura rápida en combate.</span></button>
+    <button class="tab" data-act="skin" data-skin="c" aria-pressed="false"><span class="k">Prototipo C</span><b>Lienzo</b><span>Estilo Figma: lienzo limpio, paneles flotantes y cursores en vivo.</span></button>
+  </nav>
+
+  <div class="tryline">
+    <span>Prueba:</span>
+    <span class="chip">Arrastra a Lyra en el móvil</span>
+    <span class="chip">Pulsa el ojo de un enemigo</span>
+    <span class="chip">Bloquea o mata a un jugador</span>
+    <span class="chip">Abre el QR</span>
+    <span class="chip">Sube una imagen como mapa</span>
+    <label for="botToggle"><input type="checkbox" id="botToggle" checked> Simular a los otros jugadores</label>
+  </div>
+
+  <main class="stage">
+    <section>
+      <div class="flabel"><span><b>Vista del DM</b> · PC</span><span>Rueda o pellizco para zoom · arrastra el fondo para moverte</span></div>
+      <div class="device-pc">
+        <div class="pc-bar"><i></i><i></i><i></i><code>simple-dyd-mapper.netlify.app/dm</code></div>
+        <div class="screen" id="dmS"></div>
+      </div>
+    </section>
+    <section class="phone-col">
+      <div class="flabel"><span><b>Vista del jugador</b> · móvil</span><button type="button" data-act="join">Ver pantalla de entrada</button></div>
+      <div class="device-phone"><div class="notch"></div><div class="screen" id="plS"></div></div>
+    </section>
+  </main>
+</div>
+
+<input type="file" id="fileIn" accept="image/*,application/pdf" hidden>
+
+<div class="modal" id="qrModal" hidden>
+  <div class="mcard" role="dialog" aria-modal="true" aria-labelledby="qrT">
+    <h3 id="qrT">Invita a tus jugadores</h3>
+    <p>Que escaneen el código con la cámara del móvil. Entrarán directos a la pantalla para unirse.</p>
+    <div class="qrbox" id="qrBox"></div>
+    <div class="qurl"><code id="qrUrl"></code><button id="copyUrl" type="button">Copiar</button></div>
+    <small class="qnote">Dirección provisional hasta desplegar en Netlify.</small>
+    <button class="mclose" id="closeQr" type="button">Cerrar</button>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(() => {
+const APP_URL = 'https://simple-dyd-mapper.netlify.app';
+const G = 35; // tamaño de casilla en unidades de mapa (5 pies)
+const ACC = {a:'#c9a24a', b:'#5fd4ff', c:'#2f6bff'};
+const COLORS = ['#3b82f6','#22a06b','#d946ef','#f59e0b','#ef4444','#14b8a6','#8b5cf6','#f97316'];
+const ENEMY_NAMES = ['Goblin','Orco','Esqueleto','Lobo','Kobold','Bandido','Cultista','Ogro'];
+
+const ICON = {
+  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  unlock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.8"/>',
+  skull:'<path d="M12 3a8 8 0 0 0-8 8c0 3 1.5 5 3.5 6v3h9v-3c2-1 3.5-3 3.5-6a8 8 0 0 0-8-8z"/><circle cx="9" cy="11" r="1.4"/><circle cx="15" cy="11" r="1.4"/><path d="M10.5 20v-2.5M13.5 20v-2.5"/>',
+  heart:'<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
+  eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff:'<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  minus:'<path d="M5 12h14"/>',
+  qr:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>',
+  upload:'<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
+  target:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  x:'<path d="M6 6l12 12M18 6L6 18"/>'
+};
+const ico = n => `<svg viewBox="0 0 24 24" class="ic" aria-hidden="true">${ICON[n]}</svg>`;
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const clampN = (v,a,b) => Math.max(a, Math.min(b, v));
+
+/* ---------- Mapa de ejemplo (en casillas) ---------- */
+const ROOMS = [[2,2,6,4,'Entrada'],[11,1,7,5,'Cripta'],[21,2,6,7,'Salón del trono'],[2,10,7,7,'Pozo'],[12,9,5,4,'Armería'],[11,15,9,3,'Galería'],[22,12,5,6,'Escalera']];
+const CORR = [[8,3,3,1],[18,3,3,1],[4,6,1,4],[14,6,1,3],[14,13,1,2],[9,16,2,1],[24,9,1,3],[20,16,2,1],[17,10,5,1],[22,10,1,2]];
+const RECTS = [...ROOMS, ...CORR].map(([x,y,w,h]) => [x*G, y*G, w*G, h*G]);
+const inFloor = (x,y) => RECTS.some(([rx,ry,rw,rh]) => x>rx+10 && x<rx+rw-10 && y>ry+10 && y<ry+rh-10);
+
+const MAPSKIN = {
+  a:{bg:'#b49a6c', hatch:'#6e5636', floor:'#efe2c4', wall:'#33241a', wallW:5, grid:'rgba(51,36,26,.17)', detail:'#33241a', water:'#8aa6a4', label:'#5a4128', font:'italic 15px "IM Fell English", Georgia, serif', upper:false},
+  b:{bg:'#06121e', bgGrid:'rgba(95,212,255,.05)', floor:'#0d2638', wall:'#5fd4ff', wallW:1.6, glow:true, grid:'rgba(95,212,255,.13)', detail:'#5fd4ff', water:'#0f3c56', label:'#5fd4ff', font:'600 10px "JetBrains Mono", monospace', upper:true, ruler:'#4d6b80'},
+  c:{bg:'#e7e9ed', dots:'#c5c9d1', floor:'#ffffff', wall:'#1d2230', wallW:4, grid:'rgba(29,34,48,.07)', detail:'#1d2230', water:'#d6e6ff', label:'#8a909c', font:'500 11px Inter, sans-serif', upper:false}
+};
+
+function drawMap(cv, skin){
+  const P = MAPSKIN[skin], W = 1000, H = 700, r = 2;
+  cv.width = W*r; cv.height = H*r; cv.style.width = W+'px'; cv.style.height = H+'px';
+  const c = cv.getContext('2d'); c.setTransform(r,0,0,r,0,0);
+  c.fillStyle = P.bg; c.fillRect(0,0,W,H);
+  if (P.hatch){ c.strokeStyle = P.hatch; c.globalAlpha = .3; c.lineWidth = 1; for (let i=-H;i<W;i+=8){ c.beginPath(); c.moveTo(i,0); c.lineTo(i+H,H); c.stroke(); } c.globalAlpha = 1; }
+  if (P.dots){ c.fillStyle = P.dots; for (let x=G/2;x<W;x+=G/2) for (let y=G/2;y<H;y+=G/2) c.fillRect(x-.75,y-.75,1.5,1.5); }
+  if (P.bgGrid){ c.strokeStyle = P.bgGrid; c.lineWidth = 1; for (let x=0;x<=W;x+=G){ c.beginPath(); c.moveTo(x+.5,0); c.lineTo(x+.5,H); c.stroke(); } for (let y=0;y<=H;y+=G){ c.beginPath(); c.moveTo(0,y+.5); c.lineTo(W,y+.5); c.stroke(); } }
+  // muros: trazo grueso y luego relleno de suelo encima (deja el muro solo por fuera)
+  c.save();
+  if (P.glow){ c.shadowColor = P.wall; c.shadowBlur = 10; }
+  c.strokeStyle = P.wall; c.lineWidth = P.wallW*2; c.lineJoin = 'miter';
+  RECTS.forEach(rc => c.strokeRect(...rc));
+  c.restore();
+  c.fillStyle = P.floor; RECTS.forEach(rc => c.fillRect(...rc));
+  // rejilla dentro del suelo
+  c.save(); c.beginPath(); RECTS.forEach(rc => c.rect(...rc)); c.clip();
+  c.strokeStyle = P.grid; c.lineWidth = 1;
+  for (let x=0;x<=W;x+=G){ c.beginPath(); c.moveTo(x+.5,0); c.lineTo(x+.5,H); c.stroke(); }
+  for (let y=0;y<=H;y+=G){ c.beginPath(); c.moveTo(0,y+.5); c.lineTo(W,y+.5); c.stroke(); }
+  // detalles
+  c.strokeStyle = P.detail; c.fillStyle = P.detail; c.lineWidth = 1.5;
+  [[13,2.2],[16,2.2],[13,4.8],[16,4.8]].forEach(([gx,gy]) => { c.beginPath(); c.arc(gx*G+G/2, gy*G, 9, 0, Math.PI*2); skin==='b' ? c.stroke() : c.fill(); });
+  c.fillStyle = P.water; c.beginPath(); c.ellipse(5.5*G, 13.6*G, 70, 52, 0, 0, Math.PI*2); c.fill(); c.stroke();
+  c.beginPath(); c.ellipse(5.5*G, 13.6*G, 40, 28, 0, 0, Math.PI*2); c.globalAlpha=.4; c.stroke(); c.globalAlpha=1;
+  for (let i=0;i<9;i++){ const y = 13*G + i*14; c.beginPath(); c.moveTo(23*G, y); c.lineTo(26*G, y); c.stroke(); }
+  c.strokeRect(23.5*G, 2.4*G, 2*G, 1.2*G);
+  c.beginPath(); c.moveTo(24*G, 3.6*G); c.lineTo(24*G, 7*G); c.moveTo(25*G, 3.6*G); c.lineTo(25*G, 7*G); c.globalAlpha=.35; c.stroke(); c.globalAlpha=1;
+  [[12.3,9.3],[12.3,10.3],[12.3,11.3]].forEach(([gx,gy]) => c.strokeRect(gx*G, gy*G, 18, 26));
+  c.restore();
+  // puertas
+  c.fillStyle = P.floor; c.strokeStyle = P.wall; c.lineWidth = 2;
+  [[8*G,3*G,'v'],[11*G,3*G,'v'],[4*G,6*G,'h'],[14*G,9*G,'h'],[22*G,12*G,'h'],[11*G,16*G,'v'],[24*G,9*G,'h']].forEach(([x,y,o]) => {
+    if (o==='v'){ c.fillRect(x-4,y+6,8,G-12); c.strokeRect(x-4,y+6,8,G-12); } else { c.fillRect(x+6,y-4,G-12,8); c.strokeRect(x+6,y-4,G-12,8); }
+  });
+  // rótulos
+  c.fillStyle = P.label; c.font = P.font; c.textBaseline = 'top';
+  ROOMS.forEach(([x,y,,,name], i) => c.fillText(P.upper ? `${String(i+1).padStart(2,'0')} ${name.toUpperCase()}` : name, x*G+8, y*G+7));
+  if (P.ruler){
+    c.fillStyle = P.ruler; c.font = '9px "JetBrains Mono", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (let i=0;i<Math.floor(W/G);i++) c.fillText(String(i+1), i*G+G/2, 12);
+    for (let j=0;j<H/G;j++) c.fillText(String.fromCharCode(65+j), 12, j*G+G/2);
+    c.textAlign = 'start';
+  }
+}
+const cell = it => `${String.fromCharCode(65 + clampN(Math.floor(it.y/G),0,25))}-${Math.floor(it.x/G)+1}`;
+
+/* ---------- Estado compartido (en la versión final vive en Firebase) ---------- */
+const store = {
+  state: {
+    map: {w:1000, h:700, src:null},
+    players: [
+      {id:'p1', name:'Lyra', color:'#3b82f6', x:140, y:120},
+      {id:'p2', name:'Thorn', color:'#22a06b', x:225, y:125},
+      {id:'p3', name:'Mira', color:'#d946ef', x:160, y:180},
+      {id:'p4', name:'Bram', color:'#f59e0b', x:238, y:182, locked:true}
+    ],
+    enemies: [
+      {id:'e1', name:'Goblin 1', x:440, y:95, visible:true},
+      {id:'e2', name:'Goblin 2', x:575, y:165, visible:true},
+      {id:'e3', name:'Esqueleto', x:520, y:120, visible:false},
+      {id:'e4', name:'Ogro', x:842, y:200, visible:false},
+      {id:'e5', name:'Cultista', x:880, y:500, visible:false}
+    ]
+  },
+  views: new Set(),
+  emit(full = true){ this.views.forEach(v => v.render()); if (full) renderPanel(); else updateLive(); }
+};
+const findAny = id => store.state.players.find(p => p.id === id) || store.state.enemies.find(e => e.id === id);
+let meId = 'p1', skin = 'a', dmView = null, plView = null, dragId = null, nextEnemy = 1;
+
+/* ---------- Vista de mapa con pan, zoom y arrastre ---------- */
+class MapView {
+  constructor(host, o){
+    this.host = host; this.o = o; this.s = 1; this.tx = 0; this.ty = 0;
+    this.els = new Map(); this.pts = new Map(); this.cursors = new Map(); this.mapKey = null; this.fitted = false;
+    host.innerHTML = '<div class="vp"><div class="world"><canvas class="mapcv"></canvas><img class="mapimg" alt="Mapa cargado por el DM" hidden><div class="tokens"></div></div><div class="cursors"></div></div>';
+    this.vp = host.querySelector('.vp'); this.world = host.querySelector('.world'); this.cv = host.querySelector('canvas');
+    this.img = host.querySelector('.mapimg'); this.tk = host.querySelector('.tokens'); this.cl = host.querySelector('.cursors');
+    this.bind(); store.views.add(this); this.render();
+    this.ro = new ResizeObserver(() => { if (this.vp.clientWidth) this.fit(); }); this.ro.observe(this.vp);
+  }
+  destroy(){ this.ro.disconnect(); store.views.delete(this); }
+  get W(){ return store.state.map.w } get H(){ return store.state.map.h }
+  syncMap(){
+    const m = store.state.map; const key = (m.src ? 'img'+m.src.length : 'cv') + m.w + 'x' + m.h;
+    if (key === this.mapKey) return; this.mapKey = key;
+    this.world.style.width = m.w+'px'; this.world.style.height = m.h+'px';
+    if (m.src){ this.img.src = m.src; this.img.style.width = m.w+'px'; this.img.style.height = m.h+'px'; this.img.hidden = false; this.cv.hidden = true; }
+    else { this.img.hidden = true; this.cv.hidden = false; drawMap(this.cv, this.o.skin); }
+    if (this.fitted) this.fit();
+  }
+  redraw(){ if (!store.state.map.src) drawMap(this.cv, this.o.skin); }
+  baseScale(){ const a = this.vp.clientWidth/this.W, b = this.vp.clientHeight/this.H; return this.o.role === 'dm' ? Math.min(a,b)*0.95 : Math.max(a,b); }
+  minScale(){ return Math.min(this.vp.clientWidth/this.W, this.vp.clientHeight/this.H)*0.8; }
+  fit(){
+    this.s = this.baseScale(); this.tx = (this.vp.clientWidth - this.W*this.s)/2; this.ty = (this.vp.clientHeight - this.H*this.s)/2; this.fitted = true;
+    if (this.o.role === 'player') this.centerOn(meId, false); else this.apply();
+  }
+  clamp(){
+    const vw = this.vp.clientWidth, vh = this.vp.clientHeight, w = this.W*this.s, h = this.H*this.s, m = 60;
+    this.tx = w <= vw ? (vw-w)/2 : clampN(this.tx, vw-w-m, m);
+    this.ty = h <= vh ? (vh-h)/2 : clampN(this.ty, vh-h-m, m);
+  }
+  apply(){
+    this.clamp();
+    this.world.style.transform = `translate(${this.tx}px,${this.ty}px) scale(${this.s})`;
+    this.world.style.setProperty('--inv', (1/this.s).toFixed(4));
+    this.o.onZoom && this.o.onZoom(this.s / this.baseScale());
+    this.placeCursors();
+  }
+  toWorld(cx, cy){ const r = this.vp.getBoundingClientRect(); return {x:(cx-r.left-this.tx)/this.s, y:(cy-r.top-this.ty)/this.s}; }
+  zoomAt(cx, cy, ns){
+    ns = clampN(ns, this.minScale(), 3.2); const r = this.vp.getBoundingClientRect();
+    const px = cx-r.left, py = cy-r.top, wx = (px-this.tx)/this.s, wy = (py-this.ty)/this.s;
+    this.s = ns; this.tx = px - wx*ns; this.ty = py - wy*ns; this.apply();
+  }
+  zoomBy(f){ const r = this.vp.getBoundingClientRect(); this.zoomAt(r.left + r.width/2, r.top + r.height/2, this.s*f); }
+  centerOn(id, anim = true){
+    const it = findAny(id); if (!it) return;
+    this.tx = this.vp.clientWidth/2 - it.x*this.s; this.ty = this.vp.clientHeight/2 - it.y*this.s;
+    if (anim){ this.world.classList.add('anim'); clearTimeout(this._at); this._at = setTimeout(() => this.world.classList.remove('anim'), 380); }
+    this.apply();
+  }
+  canDrag(id){
+    if (this.o.role === 'dm') return true;
+    const p = store.state.players.find(p => p.id === id);
+    return !!p && p.id === meId && !p.locked && !p.dead;
+  }
+  bind(){
+    const vp = this.vp;
+    vp.addEventListener('pointerdown', e => {
+      if (e.button > 0) return;
+      vp.setPointerCapture(e.pointerId);
+      this.pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+      if (this.pts.size === 2){
+        const [a,b] = [...this.pts.values()]; this.endDrag(); this.pan = null;
+        this.pinch = {d:Math.hypot(a.x-b.x, a.y-b.y) || 1, s:this.s}; return;
+      }
+      const t = e.target.closest('[data-tid]');
+      if (t){
+        const id = t.dataset.tid;
+        if (this.canDrag(id)){
+          const it = findAny(id), w = this.toWorld(e.clientX, e.clientY);
+          this.drag = {id, el:t, dx:it.x-w.x, dy:it.y-w.y}; t.classList.add('dragging'); dragId = id; return;
+        }
+        if (this.o.role === 'player' && id === meId){
+          t.classList.remove('shake'); void t.offsetWidth; t.classList.add('shake');
+          const p = findAny(id); toast(p.dead ? 'Has caído. Solo el DM puede revivirte.' : 'El DM ha bloqueado tu ficha.');
+        }
+      }
+      this.pan = {x:e.clientX, y:e.clientY, tx:this.tx, ty:this.ty};
+    });
+    vp.addEventListener('pointermove', e => {
+      if (this.o.onHover) this.o.onHover(this.toWorld(e.clientX, e.clientY));
+      if (!this.pts.has(e.pointerId)) return;
+      this.pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+      if (this.pinch && this.pts.size >= 2){
+        const [a,b] = [...this.pts.values()];
+        this.zoomAt((a.x+b.x)/2, (a.y+b.y)/2, this.pinch.s * Math.hypot(a.x-b.x, a.y-b.y) / this.pinch.d); return;
+      }
+      if (this.drag){
+        const w = this.toWorld(e.clientX, e.clientY), it = findAny(this.drag.id);
+        if (!it){ this.endDrag(); return; }
+        it.x = clampN(w.x + this.drag.dx, 8, this.W-8); it.y = clampN(w.y + this.drag.dy, 8, this.H-8);
+        store.emit(false); this.o.onDrag && this.o.onDrag(it); return;
+      }
+      if (this.pan){ this.tx = this.pan.tx + e.clientX - this.pan.x; this.ty = this.pan.ty + e.clientY - this.pan.y; this.apply(); }
+    });
+    const up = e => {
+      this.pts.delete(e.pointerId);
+      if (this.pts.size < 2) this.pinch = null;
+      if (this.drag){ this.endDrag(); store.emit(); }
+      if (this.pts.size === 0) this.pan = null;
+    };
+    vp.addEventListener('pointerup', up); vp.addEventListener('pointercancel', up);
+    vp.addEventListener('wheel', e => { e.preventDefault(); this.zoomAt(e.clientX, e.clientY, this.s*Math.exp(-e.deltaY*0.0015)); }, {passive:false});
+  }
+  endDrag(){ if (!this.drag) return; this.drag.el.classList.remove('dragging'); this.drag = null; dragId = null; }
+  render(){
+    this.syncMap();
+    const st = store.state, dm = this.o.role === 'dm', seen = new Set();
+    const list = [...st.players.map(p => ['player', p]), ...st.enemies.filter(e => dm || e.visible).map(e => ['enemy', e])];
+    for (const [kind, it] of list){
+      seen.add(it.id);
+      let el = this.els.get(it.id);
+      if (!el){
+        el = document.createElement('div'); el.dataset.tid = it.id; el.className = 'tok ' + kind;
+        el.innerHTML = kind === 'player'
+          ? `<div class="disc"><span class="ini"></span><i class="bdg b-lock">${ico('lock')}</i><i class="bdg b-dead">${ico('x')}</i></div><span class="lbl"></span>`
+          : `<div class="dot"><i class="bdg b-dead">${ico('x')}</i></div><span class="lbl"></span>`;
+        this.tk.appendChild(el); this.els.set(it.id, el);
+        el.classList.add('enter'); setTimeout(() => el.classList.remove('enter'), 460);
+      }
+      el.style.left = it.x + 'px'; el.style.top = it.y + 'px';
+      if (it.color) el.style.setProperty('--c', it.color);
+      const isMe = !dm && kind === 'player' && it.id === meId;
+      el.classList.toggle('dead', !!it.dead);
+      el.classList.toggle('locked', !!it.locked && !it.dead);
+      el.classList.toggle('hiddenE', kind === 'enemy' && !it.visible);
+      el.classList.toggle('me', isMe);
+      el.classList.toggle('grab', this.canDrag(it.id));
+      el.classList.toggle('moving', dragId === it.id);
+      el.querySelector('.lbl').textContent = it.name + (isMe ? ' (tú)' : '');
+      const ini = el.querySelector('.ini'); if (ini) ini.textContent = it.name.trim().charAt(0).toUpperCase();
+    }
+    for (const [id, el] of this.els) if (!seen.has(id)){ el.remove(); this.els.delete(id); }
+  }
+  showCursor(key, label, color, wx, wy){
+    let c = this.cursors.get(key);
+    if (!c){
+      const el = document.createElement('div'); el.className = 'rcur';
+      el.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 3l15 7.5-6.5 1.8L10.5 19z"/></svg><span></span>';
+      this.cl.appendChild(el); c = {el}; this.cursors.set(key, c);
+    }
+    c.wx = wx; c.wy = wy; c.el.style.setProperty('--c', color); c.el.querySelector('span').textContent = label;
+    c.el.classList.add('on'); clearTimeout(c.t); c.t = setTimeout(() => c.el.classList.remove('on'), 1500);
+    this.placeCursors();
+  }
+  placeCursors(){ for (const c of this.cursors.values()) c.el.style.transform = `translate(${this.tx + c.wx*this.s}px,${this.ty + c.wy*this.s}px)`; }
+}
+
+/* ---------- Plantillas por prototipo ---------- */
+const ZOOM = `<div class="zoom"><button type="button" data-act="zoom-in" aria-label="Acercar">+</button><button type="button" data-act="zoom-out" aria-label="Alejar">−</button><button type="button" data-act="fit" aria-label="Ver mapa completo">${ico('target')}</button></div>`;
+const TPL = {
+  a: {
+    dm: `<div class="dm a">
+      <aside class="side">
+        <div class="brand"><h2>Simple DyD Mapper</h2><p>Mesa en vivo · <span data-n="online"></span> aventureros en pie</p></div>
+        <section><h3>Aventureros</h3><ul class="list" data-list="players"></ul></section>
+        <section><h3>Criaturas <button type="button" class="mini" data-act="add-enemy">${ico('plus')} Añadir</button></h3><ul class="list" data-list="enemies"></ul><button type="button" class="link" data-act="reveal-all">Mostrar u ocultar todas</button></section>
+        <div class="foot"><button type="button" class="btn" data-act="upload">${ico('upload')} Cargar mapa</button><button type="button" class="btn solid" data-act="qr">${ico('qr')} QR de la mesa</button></div>
+      </aside>
+      <div class="mapcol"><div class="mapwrap" data-map></div>${ZOOM}</div>
+    </div>`,
+    pl: `<div class="pl a">
+      <div class="mapwrap" data-map></div>
+      <div class="ptop"><span class="pill"><i></i>En vivo</span><span class="pill" data-seen></span></div>
+      <div class="sheet"><div class="who"><span class="me-dot" data-me-dot></span><div class="mi"><b data-me-name></b><small data-me-status></small></div><button type="button" class="btn" data-act="center">${ico('target')} Centrar</button></div><p class="tip" data-me-tip></p></div>
+    </div>`
+  },
+  b: {
+    dm: `<div class="dm b">
+      <header class="hud"><b>SDM</b><span class="dimt">// MESA 01</span><span class="live">EN VIVO</span><span class="sp"></span><button type="button" class="hbtn" data-act="upload">${ico('upload')}<span>MAPA</span></button><button type="button" class="hbtn" data-act="qr">${ico('qr')}<span>QR</span></button></header>
+      <div class="body">
+        <div class="mapcol"><div class="mapwrap" data-map></div>${ZOOM}</div>
+        <aside class="side">
+          <div class="tabsb"><button type="button" class="on" data-act="tab" data-tab="players">JUGADORES <span data-n="players"></span></button><button type="button" data-act="tab" data-tab="enemies">ENEMIGOS <span data-n="enemies"></span></button></div>
+          <ul class="list" data-list="players"></ul><ul class="list" data-list="enemies" hidden></ul>
+          <div class="sidefoot"><button type="button" class="hbtn" data-act="add-enemy">${ico('plus')} NUEVO ENEMIGO</button><button type="button" class="hbtn" data-act="reveal-all" aria-label="Mostrar u ocultar todos">${ico('eye')}</button></div>
+        </aside>
+      </div>
+      <footer class="status"><span data-cell>CASILLA --</span><span>1 CASILLA = 5 PIES</span><span class="sp"></span><span><span data-n="visible"></span>/<span data-n="enemies"></span> ENEMIGOS VISIBLES</span></footer>
+    </div>`,
+    pl: `<div class="pl b">
+      <div class="hud"><span class="me-dot" data-me-dot></span><b data-me-name></b><span class="st" data-me-status></span></div>
+      <div class="mapwrap" data-map></div>
+      <div class="foot"><span data-me-cell></span><span data-seen></span><button type="button" class="hbtn" data-act="center">CENTRAR</button></div>
+      <div class="alert" data-me-tip></div>
+    </div>`
+  },
+  c: {
+    dm: `<div class="dm c">
+      <div class="mapwrap" data-map></div>
+      <div class="float layers"><div class="lh"><b>Simple DyD Mapper</b><small>Mesa en vivo</small></div>
+        <div class="groups"><div class="gh">Jugadores <span data-n="players"></span></div><ul class="list" data-list="players"></ul>
+        <div class="gh">Enemigos <span data-n="enemies"></span><button type="button" class="tiny" data-act="add-enemy" aria-label="Añadir enemigo">${ico('plus')}</button></div><ul class="list" data-list="enemies"></ul></div></div>
+      <div class="float topright"><div class="avs" data-avatars></div><button type="button" class="primary" data-act="qr">${ico('qr')} Compartir</button></div>
+      <div class="float toolbar"><button type="button" class="tb" data-act="add-enemy">${ico('plus')}<span class="tl">Enemigo</span></button><button type="button" class="tb" data-act="upload">${ico('upload')}<span class="tl">Mapa</span></button><button type="button" class="tb" data-act="reveal-all">${ico('eye')}<span class="tl">Mostrar todo</span></button><span class="tsep"></span><button type="button" class="tb" data-act="zoom-out" aria-label="Alejar">${ico('minus')}</button><span data-zoom>100%</span><button type="button" class="tb" data-act="zoom-in" aria-label="Acercar">${ico('plus')}</button></div>
+    </div>`,
+    pl: `<div class="pl c">
+      <div class="mapwrap" data-map></div>
+      <div class="pill"><span class="me-dot" data-me-dot></span><b data-me-name></b><span class="st" data-me-status></span></div>
+      <div class="seen" data-seen></div>
+      <div class="banner" data-me-tip></div>
+      <button type="button" class="fab" data-act="center" aria-label="Centrar en mi ficha">${ico('target')}</button>
+    </div>`
+  }
+};
+let joinColor = COLORS[4];
+const JOIN = () => `<div class="join" data-join hidden><form class="jcard" data-joinform>
+  <h2>Simple DyD Mapper</h2><p>Únete a la partida de esta noche</p>
+  <label for="jn">Nombre de tu personaje</label><input id="jn" maxlength="18" autocomplete="off" placeholder="Ej. Eldrin">
+  <span class="jl">Tu color</span>
+  <div class="sws">${COLORS.map((c,i) => `<button type="button" class="swb${c===joinColor?' on':''}" data-act="swatch" data-c="${c}" style="--c:${c}" aria-label="Color ${i+1}"></button>`).join('')}</div>
+  <button type="submit" class="jgo">Entrar a la partida</button><button type="button" class="jback" data-act="join-cancel">Volver al mapa</button>
+</form></div>`;
+
+/* ---------- Paneles ---------- */
+const dmS = document.getElementById('dmS'), plS = document.getElementById('plS');
+function playerRow(p){
+  const st = p.dead ? 'Caído' : p.locked ? 'Bloqueado' : 'Libre';
+  return `<li class="row${p.dead?' dead':''}" data-focus="${p.id}"><span class="sw" style="--c:${p.color}"></span><span class="nm">${esc(p.name)}<small>${st}</small></span><span class="acts">
+    <button type="button" class="${p.locked?'on':''}" data-act="lock" data-id="${p.id}" title="${p.locked?'Desbloquear':'Bloquear'}" aria-label="${p.locked?'Desbloquear':'Bloquear'} a ${esc(p.name)}">${ico(p.locked?'lock':'unlock')}</button>
+    <button type="button" class="warn ${p.dead?'on':''}" data-act="kill" data-id="${p.id}" title="${p.dead?'Revivir':'Matar'}" aria-label="${p.dead?'Revivir':'Matar'} a ${esc(p.name)}">${ico(p.dead?'heart':'skull')}</button></span></li>`;
+}
+function enemyRow(e){
+  const st = e.dead ? 'Derrotado' : e.visible ? 'Visible' : 'Oculto';
+  return `<li class="row${e.visible?'':' off'}${e.dead?' dead':''}" data-focus="${e.id}"><span class="edot"></span><span class="nm">${esc(e.name)}<small>${st}</small></span><span class="acts">
+    <button type="button" class="${e.visible?'on':''}" data-act="vis" data-id="${e.id}" title="${e.visible?'Ocultar':'Mostrar'}" aria-label="${e.visible?'Ocultar':'Mostrar'} ${esc(e.name)}">${ico(e.visible?'eye':'eyeOff')}</button>
+    <button type="button" class="warn ${e.dead?'on':''}" data-act="ekill" data-id="${e.id}" title="${e.dead?'Revivir':'Derrotar'}" aria-label="${e.dead?'Revivir':'Derrotar'} ${esc(e.name)}">${ico('skull')}</button>
+    <button type="button" data-act="del" data-id="${e.id}" title="Eliminar" aria-label="Eliminar ${esc(e.name)}">${ico('trash')}</button></span></li>`;
+}
+const setAll = (root, sel, val) => root.querySelectorAll(sel).forEach(el => el.textContent = val);
+function renderPanel(){
+  const st = store.state;
+  dmS.querySelectorAll('[data-list="players"]').forEach(u => u.innerHTML = st.players.map(playerRow).join(''));
+  dmS.querySelectorAll('[data-list="enemies"]').forEach(u => u.innerHTML = st.enemies.length ? st.enemies.map(enemyRow).join('') : '<li class="row" style="opacity:.6;cursor:default">Sin enemigos en el mapa</li>');
+  setAll(dmS, '[data-n="players"]', st.players.length);
+  setAll(dmS, '[data-n="enemies"]', st.enemies.length);
+  setAll(dmS, '[data-n="visible"]', st.enemies.filter(e => e.visible).length);
+  setAll(dmS, '[data-n="online"]', st.players.filter(p => !p.dead).length);
+  const av = dmS.querySelector('[data-avatars]');
+  if (av) av.innerHTML = '<span class="av dmv" title="DM (tú)">DM</span>' + st.players.slice(0,5).map(p => `<span class="av" style="--c:${p.color}" title="${esc(p.name)}">${esc(p.name.charAt(0).toUpperCase())}</span>`).join('');
+  updateLive();
+}
+function updateLive(){
+  const st = store.state, me = st.players.find(p => p.id === meId); if (!me) return;
+  const status = me.dead ? 'Caído' : me.locked ? 'Inmovilizado' : 'Libre para moverte';
+  const tip = me.dead ? 'Has caído. Solo el DM puede revivirte.' : me.locked ? 'El DM ha bloqueado tu ficha. Espera a tu turno.' : 'Arrastra tu ficha para moverte. El resto de la mesa lo ve al momento.';
+  const n = st.enemies.filter(e => e.visible && !e.dead).length;
+  setAll(plS, '[data-me-name]', me.name);
+  setAll(plS, '[data-me-status]', status);
+  setAll(plS, '[data-me-tip]', tip);
+  setAll(plS, '[data-seen]', n === 0 ? 'Sin enemigos a la vista' : n === 1 ? '1 enemigo a la vista' : `${n} enemigos a la vista`);
+  setAll(plS, '[data-me-cell]', 'CASILLA ' + cell(me));
+  plS.querySelectorAll('[data-me-dot]').forEach(el => el.style.setProperty('--c', me.color));
+  const root = plS.querySelector('.pl');
+  if (root){ root.classList.toggle('is-locked', !!me.locked && !me.dead); root.classList.toggle('is-dead', !!me.dead); }
+}
+
+/* ---------- Montaje de un prototipo ---------- */
+function build(k){
+  skin = k;
+  if (dmView) dmView.destroy(); if (plView) plView.destroy();
+  document.querySelectorAll('[data-act="skin"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.skin === k)));
+  dmS.className = 'screen skin-' + k; dmS.innerHTML = TPL[k].dm;
+  plS.className = 'screen skin-' + k; plS.innerHTML = TPL[k].pl + JOIN();
+  dmView = new MapView(dmS.querySelector('[data-map]'), {
+    role:'dm', skin:k,
+    onDrag: it => plView && plView.showCursor('dm', 'DM', ACC[k], it.x, it.y),
+    onZoom: f => { const z = dmS.querySelector('[data-zoom]'); if (z) z.textContent = Math.round(f*100) + '%'; },
+    onHover: k === 'b' ? w => { const c = dmS.querySelector('[data-cell]'); if (c) c.textContent = (w.x >= 0 && w.y >= 0 && w.x < store.state.map.w && w.y < store.state.map.h) ? 'CASILLA ' + cell(w) : 'CASILLA --'; } : null
+  });
+  plView = new MapView(plS.querySelector('[data-map]'), {
+    role:'player', skin:k,
+    onDrag: it => dmView && dmView.showCursor(it.id, it.name, it.color, it.x, it.y)
+  });
+  renderPanel();
+  try { localStorage.setItem('sdm-proto', k); } catch(e) {}
+}
+
+/* ---------- Acciones ---------- */
+let toastT;
+function toast(msg){ const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2400); }
+const qrModal = document.getElementById('qrModal'), qrBox = document.getElementById('qrBox');
+document.getElementById('qrUrl').textContent = APP_URL;
+function openQR(){
+  qrModal.className = 'modal skin-' + skin; qrModal.hidden = false; qrBox.innerHTML = '';
+  if (window.QRCode) new QRCode(qrBox, {text:APP_URL, width:192, height:192, colorDark:'#111111', colorLight:'#ffffff', correctLevel:QRCode.CorrectLevel.M});
+  else qrBox.textContent = 'No se ha podido cargar el generador de QR.';
+  document.getElementById('closeQr').focus();
+}
+const closeQR = () => { qrModal.hidden = true; };
+document.getElementById('closeQr').addEventListener('click', closeQR);
+qrModal.addEventListener('click', e => { if (e.target === qrModal) closeQR(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeQR(); });
+document.getElementById('copyUrl').addEventListener('click', () => {
+  const sel = () => { const r = document.createRange(); r.selectNodeContents(document.getElementById('qrUrl')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+  try { navigator.clipboard.writeText(APP_URL).then(() => toast('Enlace copiado'), () => { sel(); toast('Enlace seleccionado: cópialo con Ctrl+C'); }); }
+  catch(e){ sel(); toast('Enlace seleccionado: cópialo con Ctrl+C'); }
+});
+
+const fileIn = document.getElementById('fileIn');
+fileIn.addEventListener('change', () => {
+  const f = fileIn.files[0]; fileIn.value = ''; if (!f) return;
+  if (f.type === 'application/pdf'){ toast('PDF recibido. En la versión final se convierte en imagen automáticamente.'); return; }
+  const rd = new FileReader();
+  rd.onload = () => {
+    const im = new Image();
+    im.onload = () => {
+      const st = store.state, h = Math.round(1000 * im.naturalHeight / im.naturalWidth);
+      st.map = {w:1000, h, src:rd.result};
+      [...st.players, ...st.enemies].forEach(it => { it.y = clampN(it.y, 10, h-10); });
+      store.emit(); toast('Mapa cargado. Los jugadores ya lo ven.');
+    };
+    im.src = rd.result;
+  };
+  rd.readAsDataURL(f);
+});
+
+function showJoin(on){ const j = plS.querySelector('[data-join]'); if (!j) return; j.hidden = !on; if (on) setTimeout(() => j.querySelector('input').focus(), 50); }
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b){ const li = e.target.closest('[data-focus]'); if (li && dmView) dmView.centerOn(li.dataset.focus); return; }
+  const st = store.state, id = b.dataset.id;
+  const P = () => st.players.find(p => p.id === id), E = () => st.enemies.find(x => x.id === id);
+  switch (b.dataset.act){
+    case 'skin': build(b.dataset.skin); return;
+    case 'lock': { const p = P(); p.locked = !p.locked; toast(p.locked ? `${p.name} queda bloqueado` : `${p.name} puede moverse otra vez`); break; }
+    case 'kill': { const p = P(); p.dead = !p.dead; toast(p.dead ? `${p.name} ha caído` : `${p.name} vuelve a la vida`); break; }
+    case 'vis': { const x = E(); x.visible = !x.visible; toast(x.visible ? `${x.name} es visible para los jugadores` : `${x.name} queda oculto`); break; }
+    case 'ekill': { const x = E(); x.dead = !x.dead; break; }
+    case 'del': st.enemies = st.enemies.filter(x => x.id !== id); break;
+    case 'add-enemy': {
+      const r = dmView.vp.getBoundingClientRect(), w = dmView.toWorld(r.left + r.width/2, r.top + r.height/2);
+      const name = `${ENEMY_NAMES[(nextEnemy-1) % ENEMY_NAMES.length]} ${Math.ceil(nextEnemy / ENEMY_NAMES.length) + 1}`; nextEnemy++;
+      st.enemies.push({id:'e' + Date.now(), name, x:clampN(w.x, 20, st.map.w-20), y:clampN(w.y, 20, st.map.h-20), visible:false});
+      toast(`${name} añadido oculto. Arrástralo y pulsa el ojo para revelarlo.`); break;
+    }
+    case 'reveal-all': { const all = st.enemies.every(x => x.visible); st.enemies.forEach(x => x.visible = !all); toast(all ? 'Todos los enemigos ocultos' : 'Todos los enemigos visibles'); break; }
+    case 'upload': fileIn.click(); return;
+    case 'qr': openQR(); return;
+    case 'center': plView.centerOn(meId); return;
+    case 'zoom-in': dmView.zoomBy(1.25); return;
+    case 'zoom-out': dmView.zoomBy(0.8); return;
+    case 'fit': dmView.fit(); return;
+    case 'tab': {
+      const side = b.closest('.side');
+      side.querySelectorAll('[data-act="tab"]').forEach(x => x.classList.toggle('on', x === b));
+      side.querySelectorAll('[data-list]').forEach(u => u.hidden = u.dataset.list !== b.dataset.tab); return;
+    }
+    case 'join': showJoin(true); return;
+    case 'join-cancel': showJoin(false); return;
+    case 'swatch': joinColor = b.dataset.c; b.parentElement.querySelectorAll('.swb').forEach(x => x.classList.toggle('on', x === b)); return;
+    default: return;
+  }
+  store.emit();
+});
+document.addEventListener('submit', e => {
+  const f = e.target.closest('[data-joinform]'); if (!f) return;
+  e.preventDefault();
+  const name = f.querySelector('input').value.trim();
+  if (!name){ toast('Escribe el nombre de tu personaje'); return; }
+  const id = 'p' + Date.now();
+  store.state.players.push({id, name, color:joinColor, x:175 + Math.random()*60, y:120 + Math.random()*50});
+  meId = id; showJoin(false); store.emit(); plView.centerOn(id);
+  toast(`Has entrado como ${name}. El DM ya te ve en su mapa.`);
+});
+
+/* ---------- Otros jugadores simulados ---------- */
+const botToggle = document.getElementById('botToggle');
+setInterval(() => {
+  if (!botToggle.checked || !dmView || document.hidden) return;
+  const st = store.state;
+  const c = st.players.filter(p => p.id !== meId && !p.locked && !p.dead && p.id !== dragId);
+  if (!c.length) return;
+  const p = c[Math.floor(Math.random()*c.length)];
+  for (let i = 0; i < 8; i++){
+    const nx = clampN(p.x + (Math.random()-.5)*100, 15, st.map.w-15), ny = clampN(p.y + (Math.random()-.5)*100, 15, st.map.h-15);
+    if (st.map.src || inFloor(nx, ny)){ p.x = nx; p.y = ny; break; }
+  }
+  store.emit(false);
+  dmView.showCursor(p.id, p.name, p.color, p.x, p.y);
+}, 2600);
+
+let start = 'a';
+try { const s = localStorage.getItem('sdm-proto'); if (TPL[s]) start = s; } catch(e) {}
+build(start);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { store.views.forEach(v => v.redraw()); });
+})();
+</script>

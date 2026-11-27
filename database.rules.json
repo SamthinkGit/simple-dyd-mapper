@@ -1,0 +1,77 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "game": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      "map": {
+        "src": {
+          ".validate": "newData.isString() && newData.val().length < 9000000"
+        }
+      },
+      "players": {
+        "$pid": {
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 24"
+          },
+          "x": {
+            ".validate": "newData.isNumber()"
+          },
+          "y": {
+            ".validate": "newData.isNumber()"
+          },
+          "size": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 4"
+          },
+          "icon": {
+            ".validate": "newData.isString() && newData.val().length <= 24"
+          }
+        }
+      },
+      "enemies": {
+        "$eid": {
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 32"
+          },
+          "x": {
+            ".validate": "newData.isNumber()"
+          },
+          "y": {
+            ".validate": "newData.isNumber()"
+          },
+          "size": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 4"
+          },
+          "icon": {
+            ".validate": "newData.isString() && newData.val().length <= 24"
+          }
+        }
+      },
+      "pings": {
+        "$pid": {
+          "type": {
+            ".validate": "newData.isString() && newData.val().length <= 16"
+          },
+          "x": {
+            ".validate": "newData.isNumber()"
+          },
+          "y": {
+            ".validate": "newData.isNumber()"
+          },
+          "by": {
+            ".validate": "newData.isString() && newData.val().length <= 24"
+          }
+        }
+      },
+      "settings": {
+        "gridSize": {
+          ".validate": "newData.isNumber() && newData.val() >= 8 && newData.val() <= 400"
+        },
+        "gridOpacity": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+        }
+      }
+    }
+  }
+}
