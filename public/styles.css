@@ -32,6 +32,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-o
 .world{position:absolute;left:0;top:0;transform-origin:0 0}
 .world.anim{transition:transform .35s ease}
 .world canvas,.world .mapimg{position:absolute;left:0;top:0;display:block;pointer-events:none}
+.world .wallcv{image-rendering:pixelated}
+.world .fovcv{transition:opacity .3s}
+body.walltool .vp{cursor:crosshair}
 .tokens{position:absolute;inset:0}
 /* Fichas: el diámetro (--d) va en unidades de mapa, así que escalan con el zoom como en una mesa real.
    Nunca bajan de 18 px en pantalla; bordes, etiquetas e insignias se contraescalan con --inv. */
@@ -47,11 +50,19 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-o
 .tok .lbl{position:absolute;left:50%;top:100%;transform:translateX(-50%) scale(var(--inv,1));transform-origin:top center;margin-top:calc(4px * var(--inv,1));white-space:nowrap;pointer-events:none;font:600 10px var(--f-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--txt);background:rgba(6,18,30,.85);border:1px solid rgba(95,212,255,.3);padding:1px 5px}
 .tok.me .disc::after{content:"";position:absolute;inset:calc(-7px * var(--inv,1));border:calc(1.5px * var(--inv,1)) dashed var(--c);border-radius:50%;animation:spin 7s linear infinite}
 .tok.enemy{--c:#ff5d5d}
-.tok.enemy .disc{background:#ff5d5d;color:#2a0707;border-color:rgba(6,18,30,.9);box-shadow:0 0 calc(10px * var(--inv,1)) #ff5d5d}
+.tok.enemy .disc{background:var(--c);color:#2a0707;border-color:rgba(6,18,30,.9);box-shadow:0 0 calc(10px * var(--inv,1)) var(--c)}
+.tok.enemy.npc .disc{color:#2a1a02}
 .tok.enemy.noicon .disc{--dpx:max(calc(var(--d,32) * .55px), calc(12px * var(--inv,1)))}
-.tok.enemy.hiddenE .disc{background:rgba(255,93,93,.14);color:#ff5d5d;border:calc(1.5px * var(--inv,1)) dashed #ff5d5d;box-shadow:none}
+.tok.enemy.hiddenE .disc{background:color-mix(in srgb,var(--c) 14%,transparent);color:var(--c);border:calc(1.5px * var(--inv,1)) dashed var(--c);box-shadow:none}
 .tok.enemy.hiddenE .lbl{opacity:.6}
-.pl .tok.enemy .lbl{display:none}
+.tok.enemy.npc .lbl{border-color:rgba(255,181,71,.45);color:#ffd79a}
+.pl .tok.enemy:not(.showname) .lbl{display:none}
+/* Icono propio (PNG/JPG): la imagen llena el disco y el borde dice si es enemigo o NPC */
+.tok.hasimg .gl{width:100%;height:100%}
+.tok.enemy.hasimg .disc{background:#000;border:calc(2.5px * var(--inv,1)) solid var(--c)}
+.tok.enemy.hasimg.hiddenE .disc{border-style:dashed}
+.tok.enemy.hasimg.hiddenE .timg{opacity:.45}
+.timg{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;pointer-events:none;-webkit-user-drag:none}
 .bdg{position:absolute;display:none}
 .tok.locked .b-lock{display:grid;top:calc(-6px * var(--inv,1));right:calc(-8px * var(--inv,1));width:calc(18px * var(--inv,1));height:calc(18px * var(--inv,1));border-radius:50%;background:var(--amber);color:var(--navy);place-items:center}
 .bdg .ic{width:62%;height:62%;stroke-width:2.4}
@@ -80,14 +91,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-o
 .live.off{color:var(--danger)}.live.off::before{background:var(--danger)}
 
 /* ---------- Vista DM ---------- */
-.dm{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.dm{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr)}
 .dm .hud{display:flex;align-items:center;gap:12px;padding:calc(8px + var(--st)) max(12px,var(--sr)) 8px max(12px,var(--sl));border-bottom:1px solid var(--line-b);font-size:12px;letter-spacing:.06em;min-width:0;background:var(--navy)}
 .dm .hud b{font:700 20px var(--f-head);color:var(--cyan);letter-spacing:.1em}
 .dimt{color:var(--dim);white-space:nowrap}
 .dm .body{display:grid;grid-template-columns:minmax(0,1fr) 290px;min-height:0}
 .dm .side{border-left:1px solid var(--line-b);display:flex;flex-direction:column;min-height:0;background:var(--panel)}
-.tabsb{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line-b)}
-.tabsb button{font:700 15px var(--f-head);letter-spacing:.08em;padding:11px 6px;color:var(--dim);background:none;border:0;border-bottom:2px solid transparent;cursor:pointer}
+.tabsb{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,.8fr);border-bottom:1px solid var(--line-b)}
+.tabsb button{font:700 14px var(--f-head);letter-spacing:.06em;padding:11px 4px;color:var(--dim);background:none;border:0;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;overflow:hidden}
 .tabsb button.on{color:var(--cyan);border-bottom-color:var(--cyan)}
 .list{list-style:none;margin:0;padding:4px 8px;overflow:auto;flex:1;align-content:start;display:grid}
 .row{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px dashed var(--line-b);cursor:pointer;min-width:0}
@@ -97,9 +108,15 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-o
 .sw{border:2px solid var(--c);color:var(--c);box-shadow:0 0 8px var(--c);background:var(--navy)}
 .sw .ti,.edot .ti{width:15px;height:15px}
 .row.offline .sw{box-shadow:none;opacity:.5}
-.edot{background:var(--danger);color:#2a0707;box-shadow:0 0 8px var(--danger)}
+.edot{--ec:var(--danger);background:var(--ec);color:#2a0707;box-shadow:0 0 8px var(--ec)}
+.row.npc .edot{--ec:var(--amber)}
 .edot:empty{width:12px;height:12px;margin:0 7px}
-.row.off .edot{background:transparent;color:var(--danger);box-shadow:none;border:1.5px dashed var(--danger)}
+.row.off .edot{background:transparent;color:var(--ec);box-shadow:none;border:1.5px dashed var(--ec)}
+.edot.img{background:#000;border:2px solid var(--ec);overflow:hidden}
+.edot .timg{border-radius:50%}
+.row.off .edot.img .timg{opacity:.5}
+.nm small .tt{font-weight:600;color:var(--danger)}
+.row.npc .nm small .tt{color:var(--amber)}
 .nm{flex:1;min-width:0;display:grid;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
 .nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nm small{color:var(--dim);font-size:10px}
@@ -109,6 +126,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-o
 .acts button:hover{border-color:var(--cyan)}
 .acts button.on{background:var(--cyan);border-color:var(--cyan);color:var(--navy)}
 .acts button.warn.on{background:var(--danger);border-color:var(--danger);color:#fff}
+.acts button.tx{font:700 9px var(--f-mono);letter-spacing:0;color:var(--dim)}
+.acts button.tx.on{background:var(--amber);border-color:var(--amber);color:var(--navy)}
 .sidefoot{display:grid;grid-template-columns:1fr auto;gap:6px;padding:8px;border-top:1px solid var(--line-b)}
 .dm .status{display:flex;gap:18px;align-items:center;padding:7px max(12px,var(--sr)) calc(7px + var(--sb)) max(12px,var(--sl));border-top:1px solid var(--line-b);font-size:11px;color:var(--dim);letter-spacing:.05em;white-space:nowrap;overflow:hidden}
 .dm .status [data-cell]{color:var(--cyan)}
@@ -116,12 +135,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-o
   .dm .body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(180px,40%)}
   .dm .side{border-left:0;border-top:1px solid var(--line-b)}
   .dm .hud .dimt,.dm .hud .hbtn span{display:none}
+  .dm .hud{gap:8px}
   .dm .status .hide-sm{display:none}
   .dm .status{gap:10px}
 }
 
 /* ---------- Vista jugador ---------- */
-.pl{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.pl{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr)}
 .pl .hud{padding:calc(10px + var(--st)) max(12px,var(--sr)) 10px max(12px,var(--sl));border-bottom:1px solid var(--line-b);display:flex;gap:8px;align-items:center;background:var(--panel);min-width:0}
 .me-dot{width:12px;height:12px;border-radius:50%;border:2px solid var(--c);box-shadow:0 0 8px var(--c);flex:none}
 .pl .hud b{font:700 19px var(--f-head);letter-spacing:.08em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -182,14 +202,15 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-o
 /* ---------- Marcadores (pings) ---------- */
 .pings{position:absolute;inset:0;pointer-events:none}
 .ping{position:absolute;transform:translate(-50%,-50%) scale(var(--inv,1));z-index:80}
-.ping .pin{position:relative;width:48px;height:48px;display:grid;place-items:center;animation:pingLife 10s linear forwards;animation-delay:var(--delay,0s)}
+.ping .pin{position:relative;width:48px;height:48px;display:grid;place-items:center;animation:pingIn .5s ease-out both,pingOut var(--life,10s) linear forwards;animation-delay:var(--delay,0s),var(--delay,0s)}
 .ping .pi{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:rgba(6,18,30,.94);border:2px solid var(--pc);color:var(--pc);box-shadow:0 0 18px var(--pc);z-index:1}
 .ping .pi .ic{width:21px;height:21px;stroke-width:2.2}
 .ping .ring{position:absolute;inset:0;border:2px solid var(--pc);border-radius:50%;opacity:0;animation:ringOut 1.4s ease-out 3}
 .ping .ring.r2{animation-delay:.45s}
 .ping .pl{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:2px;white-space:nowrap;font:600 10px var(--f-mono);color:var(--pc);background:rgba(6,18,30,.92);border:1px solid var(--pc);padding:1px 6px;text-transform:uppercase;letter-spacing:.06em}
 @keyframes ringOut{from{transform:scale(.7);opacity:.9}to{transform:scale(2.8);opacity:0}}
-@keyframes pingLife{0%{transform:translateY(-26px) scale(.3);opacity:0}4%{transform:translateY(0) scale(1.15);opacity:1}7%{transform:scale(1)}85%{opacity:1}100%{opacity:0}}
+@keyframes pingIn{0%{transform:translateY(-26px) scale(.3)}60%{transform:translateY(0) scale(1.15)}100%{transform:scale(1)}}
+@keyframes pingOut{0%{opacity:0}2%{opacity:1}88%{opacity:1}100%{opacity:0}}
 .edges{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4}
 .edgei{position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;display:grid;place-items:center;background:rgba(6,18,30,.94);border:2px solid var(--pc);color:var(--pc);box-shadow:0 0 14px var(--pc);pointer-events:auto;cursor:pointer;padding:0;animation:blink 1s infinite}
 .edgei .ic{width:16px;height:16px}
@@ -224,3 +245,70 @@ body.arming .vp{cursor:crosshair}
 .jcard .icgrid{grid-template-columns:repeat(auto-fill,minmax(58px,1fr))}
 
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- Enemigos / NPC e iconos propios en el editor ---------- */
+.chips.seg{display:grid;grid-template-columns:1fr 1fr}
+.chips.seg .chip{padding:10px;font-size:12px}
+.chips.seg .chip.on{background:var(--tc);border-color:var(--tc);color:var(--navy)}
+.icb.up{border-style:dashed;color:var(--cyan)}
+.icb.up .none .ic{width:22px;height:22px}
+.icb.img img{width:28px;height:28px;border-radius:50%;object-fit:cover;display:block}
+.exp{font:600 9px var(--f-mono);letter-spacing:.08em;color:var(--navy);background:var(--amber);padding:1px 5px;margin-left:6px;vertical-align:middle;font-style:normal;text-transform:uppercase}
+.mcard .chips .chip{display:inline-flex;align-items:center;gap:6px}
+.chip .ic{width:13px;height:13px}
+.chip.csw{width:38px;height:30px;justify-content:center;background:var(--sc);border-color:var(--txt);color:#fff;padding:0}
+.chip.csw .ic{filter:drop-shadow(0 0 2px #000)}
+
+/* ---------- Chat secreto ---------- */
+.nb{min-width:17px;height:17px;border-radius:9px;background:var(--amber);color:var(--navy);font:700 10px/17px var(--f-mono);text-align:center;padding:0 4px;font-style:normal;letter-spacing:0;display:inline-block}
+.chatb{position:relative}
+.chatb .nb{position:absolute;top:-8px;right:-8px;box-shadow:0 0 0 2px var(--navy)}
+.chatb.pulse{border-color:var(--amber);color:var(--amber);animation:glowA 1.3s ease-in-out infinite}
+@keyframes glowA{50%{box-shadow:0 0 14px rgba(255,181,71,.75)}}
+.chatpane{flex:1;min-height:0;display:flex;flex-direction:column}
+.chatpane .list{flex:1}
+.cnote{margin:0;padding:8px 12px;font-size:10px;color:var(--dim);display:flex;gap:6px;align-items:center;border-bottom:1px dashed var(--line-b)}
+.cnote .ic{width:12px;height:12px}
+.cempty{margin:0;padding:16px 12px;font-size:11px;color:var(--dim);line-height:1.6}
+.cempty.err{color:var(--danger)}
+.cempty code{color:var(--cyan)}
+.crow .nm small{text-transform:none;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow.new .nm>span{color:var(--amber)}
+.chead{display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--line-b)}
+.chead .hbtn{padding:6px}
+.chead b{font:700 16px var(--f-head);letter-spacing:.08em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msgs{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:10px 8px;overscroll-behavior:contain}
+.cm{max-width:85%;align-self:flex-start;display:grid;gap:2px}
+.cm span{background:var(--navy);border:1px solid var(--line-b);padding:7px 10px;font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word;color:var(--txt)}
+.cm small{font-size:9px;color:var(--dim);letter-spacing:.04em}
+.cm.mine{align-self:flex-end;text-align:right}
+.cm.mine span{background:rgba(95,212,255,.14);border-color:rgba(95,212,255,.45);text-align:left}
+.chatform{display:grid;grid-template-columns:1fr auto;gap:6px;padding:8px;border-top:1px solid var(--line-b)}
+.chatform input{min-width:0;width:100%;font:16px var(--f-mono);padding:9px 10px;background:var(--navy);border:1px solid var(--line-b);color:var(--txt)}
+.chatform .hbtn{padding:0 12px}
+.pchat{display:grid;gap:10px;min-height:0}
+.pchat h3{display:flex;align-items:center;gap:8px}
+.pchat h3 .ic{width:20px;height:20px}
+.pchat .msgs{max-height:min(52dvh,420px);min-height:140px;border:1px solid var(--line-b);background:rgba(6,18,30,.5)}
+.pchat .chatform{padding:0;border:0}
+/* Aviso grande al DM: no se va hasta que lo lea o lo cierre (o el tiempo elegido) */
+.msgalert{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:7;width:min(540px,calc(100% - 20px));display:flex;align-items:center;gap:10px;padding:10px;background:rgba(10,27,42,.97);border:2px solid var(--amber);color:var(--txt);box-shadow:0 0 0 4px rgba(255,181,71,.15),0 10px 30px rgba(0,0,0,.5);animation:alertIn .35s ease-out,glowA 1.3s ease-in-out .35s infinite}
+.msgalert .mi{width:38px;height:38px;flex:none;display:grid;place-items:center;background:var(--amber);color:var(--navy)}
+.msgalert .mi .ic{width:22px;height:22px;stroke-width:2.2}
+.msgalert .mt{flex:1;min-width:0;display:grid;gap:2px}
+.msgalert b{font:700 16px var(--f-head);letter-spacing:.08em;text-transform:uppercase;color:var(--amber);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msgalert .mt span{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msgalert small{font-size:10px;color:var(--dim)}
+.msgalert .hbtn.solid{background:var(--amber);border-color:var(--amber)}
+.msgalert .hbtn.x{padding:6px;color:var(--dim)}
+@keyframes alertIn{from{transform:translate(-50%,-20px);opacity:0}}
+
+/* ---------- Editor de paredes (experimental) ---------- */
+.side.walling>.tabsb,.side.walling>.list,.side.walling>.chatpane,.side.walling>.sidefoot{display:none!important}
+.wallpanel{flex:1;min-height:0;display:flex;flex-direction:column}
+.wphead{display:flex;align-items:center;gap:6px;padding:9px 10px;border-bottom:1px solid var(--line-b)}
+.wphead b{font:700 16px var(--f-head);letter-spacing:.1em;color:var(--cyan)}
+.wpbody{overflow:auto;padding:10px;flex:1;min-height:0;align-content:start}
+.wstat{margin:0;font-size:11px;color:var(--amber);line-height:1.5}
+.wpbody .chips .chip{display:inline-flex;align-items:center;gap:5px}
+.wpbody .jl{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
