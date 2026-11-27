@@ -1,18 +1,20 @@
 # Qué queda por hacer
 
-Estado a 27-11-2026. El código de `main` está completo y probado contra los emuladores de Firebase (ver `tests/`), pero **aún no está desplegado**.
+Estado a 27-11-2026. El código de `main` está completo, probado contra los emuladores de Firebase (ver `tests/`) y **desplegado** (reglas y web, 27-11-2026).
 
-## 1. Desplegar (imprescindible, en este orden)
+## 1. Desplegar (hecho el 27-11-2026)
 
-- [ ] **Reglas de Firebase.** Sin ellas el chat secreto no funciona: el DM verá «faltan las reglas» en la pestaña Chat y los jugadores «el chat no está disponible». El resto de la web funciona igual.
+Para futuros cambios, el orden es el mismo: primero las reglas y después la web.
+
+- [x] **Reglas de Firebase.** Sin ellas el chat secreto no funciona: el DM verá «faltan las reglas» en la pestaña Chat y los jugadores «el chat no está disponible». El resto de la web funciona igual.
   ```bash
   firebase deploy --only database --project simple-dyd-mapper
   ```
-- [ ] **Web en Netlify.**
+- [x] **Web en Netlify.**
   ```bash
   netlify deploy --prod --dir public
   ```
-- [ ] Abrir https://simple-dyd-mapper.netlify.app/#dm y comprobar que carga. Las partidas que haya en curso siguen funcionando: los datos nuevos son opcionales.
+- [x] Abrir https://simple-dyd-mapper.netlify.app/#dm y comprobar que carga. Carga sin errores con la partida en curso, y la pestaña Chat ya no avisa de que faltan las reglas.
 
 ## 2. Probar en la mesa real (no se ha podido probar aquí)
 
