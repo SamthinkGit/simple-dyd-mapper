@@ -134,26 +134,20 @@
         ".validate": "newData.isBoolean()"
       }
     },
-    "chats": {
+    "dmchats": {
       ".read": "auth != null && root.child('dms').child(auth.uid).exists()",
       ".write": "auth != null && root.child('dms').child(auth.uid).exists()",
       "$pid": {
         ".read": "auth != null && auth.uid === $pid",
         ".write": "auth != null && auth.uid === $pid",
-        "name": {
-          ".validate": "newData.isString() && newData.val().length <= 24"
-        },
-        "dmRead": {
-          ".validate": "newData.isNumber()"
-        },
-        "pRead": {
-          ".validate": "newData.isNumber()"
-        },
         "m": {
           "$mid": {
-            ".validate": "newData.hasChildren(['from', 'text', 'at'])",
-            "from": {
-              ".validate": "newData.val() === 'p' || (newData.val() === 'dm' && root.child('dms').child(auth.uid).exists())"
+            ".validate": "newData.hasChildren(['by', 'text', 'at'])",
+            "by": {
+              ".validate": "newData.val() === auth.uid || (newData.val() === 'dm' && root.child('dms').child(auth.uid).exists())"
+            },
+            "n": {
+              ".validate": "newData.isString() && newData.val().length <= 24"
             },
             "text": {
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
@@ -164,6 +158,46 @@
             "$other": {
               ".validate": false
             }
+          }
+        },
+        "read": {
+          "$who": {
+            ".validate": "newData.isNumber() && ($who === auth.uid || ($who === 'dm' && root.child('dms').child(auth.uid).exists()))"
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "pchats": {
+      ".write": "auth != null && root.child('dms').child(auth.uid).exists() && !newData.exists()",
+      "$tid": {
+        ".read": "auth != null && ($tid.beginsWith(auth.uid + '_') || $tid.endsWith('_' + auth.uid))",
+        ".write": "auth != null && ($tid.beginsWith(auth.uid + '_') || $tid.endsWith('_' + auth.uid))",
+        "m": {
+          "$mid": {
+            ".validate": "newData.hasChildren(['by', 'text', 'at'])",
+            "by": {
+              ".validate": "newData.val() === auth.uid"
+            },
+            "n": {
+              ".validate": "newData.isString() && newData.val().length <= 24"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
+            },
+            "at": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "read": {
+          "$who": {
+            ".validate": "newData.isNumber() && $who === auth.uid"
           }
         },
         "$other": {

@@ -74,7 +74,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 /* ---------- Estado local (espejo de la base de datos) ---------- */
 const S = {
-  players: {}, enemies: {}, online: {}, pings: {}, map: null, imgs: {}, walls: null, chats: {}, chatErr: false,
+  players: {}, enemies: {}, online: {}, pings: {}, map: null, imgs: {}, walls: null, threads: {}, chatErr: false,
   settings: { ...DEFAULT_SETTINGS },
   loaded: { players: false },
   connected: true, timeOffset: 0
@@ -308,6 +308,7 @@ class MapView {
     }
     if (!d.tid) return;
     if (this.role === 'dm') openTokenEditor(d.tid);
+    else if (d.tid !== uid && S.players[d.tid]) openChatWith(d.tid);
     else if (d.tid === uid){
       const me = S.players[uid];
       if (me && (me.locked || me.dead)){
@@ -509,7 +510,7 @@ function toast(msg){
 }
 const modal = $('#modal'), mcard = $('#mcard');
 function openModal(html, wide = false){ mcard.innerHTML = html; mcard.classList.toggle('wide', wide); modal.hidden = false; const f = $('input[type=text], button', mcard); if (f) f.focus(); }
-function closeModal(){ modal.hidden = true; mcard.innerHTML = ''; ed = null; }
+function closeModal(){ const wasChat = !!$('[data-pchat]', mcard); modal.hidden = true; mcard.innerHTML = ''; ed = null; if (wasChat){ openPeer = null; updateChatBadges(); } }
 const modalOpen = () => !modal.hidden;
 modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
 document.addEventListener('keydown', e => {
@@ -867,7 +868,7 @@ function renderJoin(){
 }
 function renderPlayer(){
   $('#app').innerHTML = `<div class="pl">
-    <div class="hud"><span class="me-dot" data-me-dot></span><b data-me-name></b><span class="st" data-me-status></span><span class="sp"></span><span class="live" data-live>EN VIVO</span><button type="button" class="hbtn chatb" data-act="pchat" aria-label="Chat secreto con el DM">${ico('chat')}<span>DM</span><i class="nb" data-unread hidden></i></button><button type="button" class="hbtn" data-act="leave">Salir</button></div>
+    <div class="hud"><span class="me-dot" data-me-dot></span><b data-me-name></b><span class="st" data-me-status></span><span class="sp"></span><span class="live" data-live>EN VIVO</span><button type="button" class="hbtn chatb" data-act="pchat" aria-label="Chat secreto">${ico('chat')}<span>Chat</span><i class="nb" data-unread hidden></i></button><button type="button" class="hbtn" data-act="leave">Salir</button></div>
     <div class="mapcol"><div class="mapwrap" data-map></div>${markersHTML()}</div>
     <div class="foot"><span data-me-cell></span><span data-seen></span><button type="button" class="hbtn" data-act="fit">Mapa</button><button type="button" class="hbtn solid" data-act="center">Centrar</button></div>
     <div class="alert" data-me-tip></div>
@@ -911,119 +912,187 @@ function spawnPoint(){
   return { x: clampN(x + (Math.random() - .5) * 50, 20, mapW() - 20), y: clampN(y + (Math.random() - .5) * 50, 20, mapH() - 20) };
 }
 
-/* ---------- Chat secreto (jugador ↔ DM) ---------- */
-// Cada jugador tiene un hilo en /chats/{uid}. Las reglas solo dejan leerlo a ese jugador y al DM.
-let dmChat = null, alertKey = null, alertAt = 0, alertDismissed = null, alertTimer = null, knownMsgs = null;
-const chatMsgs = pid => Object.entries(S.chats[pid]?.m || {}).filter(([, m]) => m && typeof m.text === 'string').sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
-function unread(pid, who = ROLE){
-  const c = S.chats[pid]; if (!c?.m) return [];
-  const last = who === 'dm' ? (+c.dmRead || 0) : (+c.pRead || 0), from = who === 'dm' ? 'p' : 'dm';
-  return chatMsgs(pid).filter(([, m]) => m.from === from && typeof m.at === 'number' && m.at > last);
+/* ---------- Chat secreto (entre cualquier pareja de la mesa) ---------- */
+// Cada conversación es privada entre sus dos participantes:
+//   dmchats/{uidJugador}   jugador ↔ DM
+//   pchats/{uidA}_{uidB}   jugador ↔ jugador (uids ordenados). El DM no puede leerlas.
+// Mensaje: { by: uid | 'dm', n: nombre del autor, text, at }. Leído hasta: read/{uid | 'dm'} = marca de tiempo.
+let openPeer = null, alertKey = null, alertAt = 0, alertDismissed = null, alertTimer = null, knownMsgs = null;
+const pairSubs = new Map();
+const ME = () => ROLE === 'dm' ? 'dm' : uid;
+const pairId = (a, b) => a < b ? `${a}_${b}` : `${b}_${a}`;
+function threadOf(peer){
+  // Devuelve (y crea si hace falta) la conversación con «peer»: un uid de jugador o 'dm'.
+  const key = ROLE === 'dm' ? `d:${peer}` : peer === 'dm' ? `d:${uid}` : `p:${pairId(uid, peer)}`;
+  if (!S.threads[key]) S.threads[key] = { key, peer, path: key.startsWith('d:') ? `dmchats/${key.slice(2)}` : `pchats/${key.slice(2)}`, data: null };
+  return S.threads[key];
 }
-const chatName = pid => S.players[pid]?.name || S.chats[pid]?.name || 'Jugador';
-function msgsHTML(pid){
-  const list = chatMsgs(pid), mine = ROLE === 'dm' ? 'dm' : 'p';
-  if (!list.length) return `<p class="cempty">${ROLE === 'dm' ? `Escribe a ${esc(chatName(pid))}. Nadie más lo verá.` : 'Escribe al DM. Nadie más de la mesa lo verá.'}</p>`;
+const threadMsgs = t => Object.entries(t?.data?.m || {}).filter(([, m]) => m && typeof m.text === 'string').sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+function unreadIn(t){
+  const me = ME(), last = +t?.data?.read?.[me] || 0;
+  return threadMsgs(t).filter(([, m]) => m.by !== me && typeof m.at === 'number' && m.at > last);
+}
+function peerName(peer){
+  if (peer === 'dm') return 'DM';
+  if (S.players[peer]?.name) return S.players[peer].name;
+  for (const t of Object.values(S.threads)) for (const [, m] of threadMsgs(t)) if (m.by === peer && m.n) return m.n;
+  return 'Jugador';
+}
+const peerAvatar = peer => peer === 'dm'
+  ? `<span class="sw dmav">${ico('chat')}</span>`
+  : `<span class="sw" style="--c:${esc(S.players[peer]?.color || '#6a8aa0')}">${S.players[peer] ? tokenGlyph('player', S.players[peer]) : ''}</span>`;
+function chatPeers(){
+  // Con quién se puede hablar: el DM (si eres jugador), los jugadores de la partida y quien ya te haya escrito.
+  const set = new Set(ROLE === 'dm' ? [] : ['dm']);
+  Object.keys(S.players).forEach(id => { if (id !== uid || ROLE === 'dm') set.add(id); });
+  Object.values(S.threads).forEach(t => { if (threadMsgs(t).length) set.add(t.peer); });
+  if (ROLE !== 'dm') set.delete(uid);
+  return [...set];
+}
+function msgsHTML(peer){
+  const t = threadOf(peer), list = threadMsgs(t), me = ME();
+  if (!list.length) return `<p class="cempty">Escribe a ${esc(peerName(peer))}. Nadie más de la mesa lo verá.</p>`;
   return list.map(([, m]) => {
-    const t = typeof m.at === 'number' ? new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-    return `<div class="cm${m.from === mine ? ' mine' : ''}"><span>${esc(m.text)}</span><small>${m.from === 'dm' ? 'DM' : esc(chatName(pid))} · ${t}</small></div>`;
+    const tm = typeof m.at === 'number' ? new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    return `<div class="cm${m.by === me ? ' mine' : ''}"><span>${esc(m.text)}</span><small>${m.by === me ? 'Tú' : esc(peerName(m.by))} · ${tm}</small></div>`;
   }).join('');
 }
-function chatFormHTML(pid){
-  return `<form class="chatform" data-chatform data-pid="${esc(pid)}"><input type="text" maxlength="500" placeholder="Mensaje secreto…" autocomplete="off" aria-label="Mensaje secreto"><button type="submit" class="hbtn solid" aria-label="Enviar">${ico('send')}</button></form>`;
-}
-function fillMsgs(box, pid){
+function fillMsgs(box, peer){
   if (!box) return;
-  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 60, html = msgsHTML(pid);
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 60, html = msgsHTML(peer);
   if (box.dataset.h !== html){ box.dataset.h = html; box.innerHTML = html; if (near || !box.dataset.init){ box.scrollTop = box.scrollHeight; box.dataset.init = '1'; } }
+}
+// Pinta la lista de conversaciones o la conversación abierta dentro de «el».
+function renderChatInto(el, peer, visible){
+  if (!el) return;
+  if (S.chatErr){
+    el.dataset.peer = '';
+    el.innerHTML = ROLE === 'dm'
+      ? '<p class="cempty err">No se puede abrir el chat secreto: faltan las reglas nuevas de la base de datos. Despliégalas con <code>firebase deploy --only database</code>.</p>'
+      : '<p class="cempty err">El chat secreto no está disponible todavía. Avisa al DM.</p>';
+    return;
+  }
+  if (peer){
+    if (el.dataset.peer !== peer){
+      el.dataset.peer = peer;
+      el.innerHTML = `<div class="chead"><button type="button" class="hbtn" data-act="chat-back" aria-label="Volver a la lista">${ico('back')}</button>${peerAvatar(peer)}<span class="cn"><b data-chatname></b><small>${ico('lock')} Solo lo veis ${esc(peerName(peer))} y tú</small></span></div><div class="msgs" data-msgs></div>
+        <form class="chatform" data-chatform data-peer="${esc(peer)}"><input type="text" maxlength="500" placeholder="Mensaje secreto…" autocomplete="off" aria-label="Mensaje secreto para ${esc(peerName(peer))}"><button type="submit" class="hbtn solid" aria-label="Enviar">${ico('send')}</button></form>`;
+    }
+    $('[data-chatname]', el).textContent = peerName(peer) + (peer !== 'dm' && !S.players[peer] ? ' (fuera)' : '');
+    fillMsgs($('[data-msgs]', el), peer);
+    if (visible && document.visibilityState === 'visible') markRead(threadOf(peer));
+    return;
+  }
+  el.dataset.peer = '';
+  const rows = chatPeers().map(p => { const t = threadOf(p), l = threadMsgs(t); return [p, l[l.length - 1]?.[1], unreadIn(t).length]; })
+    .sort((a, b) => (b[2] - a[2]) || ((a[0] === 'dm') ? -1 : (b[0] === 'dm') ? 1 : 0) || ((b[1]?.at || 0) - (a[1]?.at || 0)));
+  el.innerHTML = `<p class="cnote">${ico('lock')} Cada conversación solo la veis las dos personas que hablan${ROLE === 'dm' ? '. Las de jugador a jugador no las ves ni tú' : ''}.</p>` +
+    (rows.length ? `<ul class="list">${rows.map(([p, last, n]) => `<li class="row crow${n ? ' new' : ''}" data-act="chat-open" data-id="${esc(p)}">${peerAvatar(p)}<span class="nm"><span>${esc(peerName(p))}</span><small>${last ? (last.by === ME() ? 'Tú: ' : '') + esc(last.text) : 'Sin mensajes'}</small></span>${n ? `<i class="nb">${n}</i>` : ''}</li>`).join('')}</ul>`
+      : '<p class="cempty">Cuando entren jugadores podrás escribirles en secreto desde aquí.</p>');
 }
 function renderChat(){
   if (ROLE === 'dm'){
-    const pane = $('[data-list="chat"]'); if (!pane) return;
-    if (S.chatErr){ pane.innerHTML = `<p class="cempty err">No se puede abrir el chat secreto: faltan las reglas nuevas de la base de datos. Despliégalas con <code>firebase deploy --only database</code>.</p>`; return; }
-    if (dmChat){
-      if (pane.dataset.pid !== dmChat){
-        pane.dataset.pid = dmChat;
-        pane.innerHTML = `<div class="chead"><button type="button" class="hbtn" data-act="chat-back" aria-label="Volver a la lista">${ico('back')}</button><span class="sw" style="--c:${esc(S.players[dmChat]?.color || '#6a8aa0')}">${S.players[dmChat] ? tokenGlyph('player', S.players[dmChat]) : ''}</span><b data-chatname></b></div><div class="msgs" data-msgs></div>${chatFormHTML(dmChat)}`;
-      }
-      $('[data-chatname]', pane).textContent = chatName(dmChat) + (S.players[dmChat] ? '' : ' (fuera)');
-      fillMsgs($('[data-msgs]', pane), dmChat);
-      if (!pane.hidden && document.visibilityState === 'visible') markRead(dmChat);
-    } else {
-      pane.dataset.pid = '';
-      const ids = new Set([...Object.keys(S.players), ...Object.keys(S.chats).filter(k => chatMsgs(k).length)]);
-      const rows = [...ids].map(pid => { const l = chatMsgs(pid); return [pid, l[l.length - 1]?.[1], unread(pid).length]; })
-        .sort((a, b) => (b[2] - a[2]) || ((b[1]?.at || 0) - (a[1]?.at || 0)));
-      pane.innerHTML = `<p class="cnote">${ico('lock')} Cada conversación solo la veis tú y ese jugador.</p>` + (rows.length ? `<ul class="list">${rows.map(([pid, last, n]) => `<li class="row crow${n ? ' new' : ''}" data-act="chat-open" data-id="${esc(pid)}"><span class="sw" style="--c:${esc(S.players[pid]?.color || '#6a8aa0')}">${S.players[pid] ? tokenGlyph('player', S.players[pid]) : ''}</span><span class="nm"><span>${esc(chatName(pid))}</span><small>${last ? (last.from === 'dm' ? 'Tú: ' : '') + esc(last.text) : 'Sin mensajes'}</small></span>${n ? `<i class="nb">${n}</i>` : ''}</li>`).join('')}</ul>` : '<p class="cempty">Cuando entren jugadores podrás escribirles en secreto desde aquí.</p>');
-    }
+    const pane = $('[data-list="chat"]');
+    renderChatInto(pane, openPeer, pane && !pane.hidden);
   } else {
-    const box = $('[data-pchat] [data-msgs]');
-    if (box && S.chatErr){ box.innerHTML = '<p class="cempty err">El chat secreto no está disponible todavía. Avisa al DM.</p>'; box.dataset.h = ''; }
-    else if (box){ fillMsgs(box, uid); if (document.visibilityState === 'visible') markRead(uid); }
+    const body = $('[data-pchat] [data-chatbody]');
+    if (body) renderChatInto(body, openPeer, true);
   }
   updateChatBadges();
 }
-let readPend = new Set();
-function markRead(pid){
-  if (!unread(pid).length || readPend.has(pid)) return;
-  readPend.add(pid);
-  update(ref(db, `chats/${pid}`), { [ROLE === 'dm' ? 'dmRead' : 'pRead']: serverTimestamp() }).catch(console.error).finally(() => readPend.delete(pid));
+const readPend = new Set();
+function markRead(t){
+  if (!unreadIn(t).length || readPend.has(t.key)) return;
+  readPend.add(t.key);
+  update(ref(db, t.path), { [`read/${ME()}`]: serverTimestamp() }).catch(console.error).finally(() => readPend.delete(t.key));
 }
 function sendChat(form){
-  const inp = $('input', form), text = inp.value.trim(), pid = form.dataset.pid;
-  if (!text || !pid) return;
+  const inp = $('input', form), text = inp.value.trim(), peer = form.dataset.peer;
+  if (!text || !peer) return;
   inp.value = '';
-  const data = { from: ROLE === 'dm' ? 'dm' : 'p', text: text.slice(0, 500), at: serverTimestamp() };
-  const r = push(ref(db, `chats/${pid}/m`));
-  const extra = ROLE === 'dm' ? { dmRead: serverTimestamp() } : { name: String(S.players[uid]?.name || 'Jugador').slice(0, 24), pRead: serverTimestamp() };
-  set(r, data).then(() => update(ref(db, `chats/${pid}`), extra)).catch(e => { console.error(e); inp.value = text; toast('No se ha podido enviar el mensaje'); });
+  const t = threadOf(peer), me = ME();
+  const name = ROLE === 'dm' ? 'DM' : String(S.players[uid]?.name || 'Jugador').slice(0, 24);
+  set(push(ref(db, `${t.path}/m`)), { by: me, n: name, text: text.slice(0, 500), at: serverTimestamp() })
+    .then(() => update(ref(db, t.path), { [`read/${me}`]: serverTimestamp() }))
+    .catch(e => { console.error(e); inp.value = text; toast('No se ha podido enviar el mensaje'); });
   inp.focus();
 }
-function openPlayerChat(){
-  openModal(`<div class="pchat" data-pchat><h3 id="mt">${ico('lock')} Chat secreto con el DM</h3>
-    <p>Solo lo veis tú y el DM. El resto de la mesa no se entera.</p>
-    <div class="msgs" data-msgs></div>${chatFormHTML(uid)}
+function openPlayerChat(peer = null){
+  openPeer = peer;
+  openModal(`<div class="pchat" data-pchat><h3 id="mt">${ico('lock')} Chat secreto</h3><div class="chatbody" data-chatbody></div>
     <button type="button" class="hbtn" data-act="close-modal">Cerrar</button></div>`);
   renderChat();
   const i = $('[data-chatform] input', mcard); if (i && matchMedia('(pointer:fine)').matches) i.focus();
 }
-function totalUnread(){ return ROLE === 'dm' ? Object.keys(S.chats).reduce((a, pid) => a + unread(pid).length, 0) : unread(uid).length; }
+function openChatWith(peer){
+  openPeer = peer; alertDismissed = null;
+  if (ROLE === 'dm'){ closeModal(); showTab('chat'); renderChat(); }
+  else if ($('[data-pchat]')) renderChat();
+  else openPlayerChat(peer);
+  const i = $('[data-chatform] input'); if (i && matchMedia('(pointer:fine)').matches) i.focus();
+}
+const allUnread = () => Object.values(S.threads).flatMap(t => unreadIn(t).map(([mid, m]) => ({ t, mid, m }))).sort((a, b) => b.m.at - a.m.at);
 function updateChatBadges(){
-  const n = totalUnread();
+  const n = allUnread().length;
   $$('[data-unread]').forEach(b => { b.hidden = !n; b.textContent = n > 9 ? '9+' : n; });
   $$('.chatb').forEach(b => b.classList.toggle('pulse', !!n));
   document.title = n ? `(${n}) ✉ Simple DyD Mapper` : 'Simple DyD Mapper';
   if (ROLE === 'dm') updateMsgAlert();
 }
-// Aviso grande para el DM cuando llega un mensaje secreto (para que no se olvide).
+// Aviso grande para el DM cuando le llega un mensaje secreto (para que no se olvide).
 function updateMsgAlert(){
   const box = $('[data-msgalert]'); if (!box) return;
-  const all = Object.keys(S.chats).flatMap(pid => unread(pid).map(([mid, m]) => ({ pid, mid, m }))).sort((a, b) => b.m.at - a.m.at);
-  const top = all[0];
-  if (!top || (dmChat === top.pid && !$('[data-list="chat"]')?.hidden)){ box.hidden = true; alertKey = null; return; }
+  const all = allUnread(), top = all[0];
+  if (!top || (openPeer === top.t.peer && !$('[data-list="chat"]')?.hidden)){ box.hidden = true; alertKey = null; return; }
   if (top.mid !== alertKey){ alertKey = top.mid; alertAt = Date.now(); }
   const secs = +S.settings.msgAlertSecs || 0;
   clearTimeout(alertTimer);
   if (alertDismissed === top.mid || (secs > 0 && Date.now() - alertAt > secs * 1000)){ box.hidden = true; return; }
   if (secs > 0) alertTimer = setTimeout(updateMsgAlert, secs * 1000 - (Date.now() - alertAt) + 50);
-  const more = all.length - 1, from = new Set(all.map(x => x.pid)).size;
-  box.innerHTML = `<span class="mi">${ico('mail')}</span><span class="mt"><b>Mensaje secreto de ${esc(chatName(top.pid))}</b><span>${esc(top.m.text)}</span>${more ? `<small>+${more} sin leer${from > 1 ? ` de ${from} jugadores` : ''}</small>` : ''}</span><button type="button" class="hbtn solid" data-act="chat-open" data-id="${esc(top.pid)}">Leer</button><button type="button" class="hbtn x" data-act="alert-dismiss" data-id="${esc(top.mid)}" aria-label="Cerrar aviso">${ico('x')}</button>`;
+  const more = all.length - 1, from = new Set(all.map(x => x.t.peer)).size;
+  box.innerHTML = `<span class="mi">${ico('mail')}</span><span class="mt"><b>Mensaje secreto de ${esc(peerName(top.t.peer))}</b><span>${esc(top.m.text)}</span>${more ? `<small>+${more} sin leer${from > 1 ? ` de ${from} jugadores` : ''}</small>` : ''}</span><button type="button" class="hbtn solid" data-act="chat-open" data-id="${esc(top.t.peer)}">Leer</button><button type="button" class="hbtn x" data-act="alert-dismiss" data-id="${esc(top.mid)}" aria-label="Cerrar aviso">${ico('x')}</button>`;
   box.hidden = false;
 }
 function onChatsChanged(){
   // Mensajes nuevos de verdad (no los que ya estaban al cargar): sonido, vibración y aviso.
   const ids = new Set(), fresh = [];
-  for (const pid of Object.keys(S.chats)) for (const [mid, m] of chatMsgs(pid)){
+  for (const t of Object.values(S.threads)) for (const [mid, m] of threadMsgs(t)){
     ids.add(mid);
-    if (knownMsgs && !knownMsgs.has(mid) && m.from !== (ROLE === 'dm' ? 'dm' : 'p')) fresh.push([pid, m]);
+    if (knownMsgs && !knownMsgs.has(mid) && m.by !== ME()) fresh.push(t);
   }
   knownMsgs = ids;
   if (fresh.length){
     if (ROLE === 'dm'){ if (localGet('sdm-sound', '1') !== '0') beep(); }
-    else if (!$('[data-pchat]')){ toast('✉ Mensaje secreto del DM. Pulsa el botón DM para leerlo.'); }
+    else {
+      const t = fresh[fresh.length - 1], reading = $('[data-pchat]') && openPeer === t.peer;
+      if (!reading) toast(`✉ Mensaje secreto de ${peerName(t.peer)}. Pulsa «Chat» para leerlo.`);
+    }
     if (navigator.vibrate){ try { navigator.vibrate([60, 60, 60]); } catch {} }
   }
   renderChat();
+}
+const chatErr = err => { console.warn('Chat secreto no disponible:', err?.message || err); S.chatErr = true; renderChat(); };
+function subscribeChats(){
+  if (ROLE === 'dm'){
+    onValue(ref(db, 'dmchats'), snap => {
+      S.chatErr = false; const v = snap.val() || {};
+      for (const k of Object.keys(S.threads)) if (!v[k.slice(2)]) S.threads[k].data = null;
+      for (const [pid, data] of Object.entries(v)) threadOf(pid).data = data;
+      onChatsChanged();
+    }, chatErr);
+  } else {
+    onValue(ref(db, `dmchats/${uid}`), snap => { S.chatErr = false; threadOf('dm').data = snap.val(); onChatsChanged(); }, chatErr);
+    syncPairSubs();
+  }
+}
+// Un jugador escucha una conversación por cada otro jugador de la partida.
+function syncPairSubs(){
+  if (ROLE === 'dm' || !uid) return;
+  for (const other of Object.keys(S.players)){
+    if (other === uid || pairSubs.has(other)) continue;
+    const t = threadOf(other);
+    pairSubs.set(other, onValue(ref(db, t.path), snap => { t.data = snap.val(); onChatsChanged(); }, err => console.warn('Chat con jugador no disponible:', err?.message || err)));
+  }
 }
 let actx = null;
 function beep(){
@@ -1274,10 +1343,10 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'tab': showTab(b.dataset.tab); break;
-    case 'tab-chat': dmChat = null; showTab('chat'); break;
-    case 'chat-open': dmChat = id; alertDismissed = null; showTab('chat'); renderChat(); { const i = $('[data-chatform] input'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); } break;
-    case 'chat-back': dmChat = null; renderChat(); break;
-    case 'chat-with': closeModal(); dmChat = id; showTab('chat'); break;
+    case 'tab-chat': openPeer = null; showTab('chat'); break;
+    case 'chat-open': openChatWith(id); break;
+    case 'chat-back': openPeer = null; renderChat(); break;
+    case 'chat-with': openChatWith(id); break;
     case 'alert-dismiss': alertDismissed = id; updateMsgAlert(); break;
     case 'pchat': openPlayerChat(); break;
     case 'fov-who': writeSetting('fovWho', b.dataset.v, true); S.settings.fovWho = b.dataset.v; $$('.chip', b.parentElement).forEach(x => x.classList.toggle('on', x === b)); view && view.render(); break;
@@ -1305,8 +1374,9 @@ document.addEventListener('click', async e => {
     case 'reset': {
       if (!window.confirm('¿Reiniciar la partida? Se sacará a todos los jugadores y se borrarán enemigos, NPC, marcadores y chats.')) break;
       await update(ref(db, 'game'), { players: null, enemies: null, pings: null }).catch(fail);
-      await remove(ref(db, 'chats')).catch(console.error);
-      dmChat = null; closeModal(); toast('Partida reiniciada'); break;
+      await remove(ref(db, 'dmchats')).catch(console.error);
+      await remove(ref(db, 'pchats')).catch(console.error);
+      openPeer = null; closeModal(); toast('Partida reiniciada'); break;
     }
     case 'qr': openQR(); break;
     case 'copy-url': {
@@ -1364,7 +1434,7 @@ function keepDrag(coll, incoming){
 let knownPings = null;
 function subscribe(){
   const onErr = err => { console.error(err); showError('No se puede leer la partida. Puede que la base de datos no esté disponible o que falten permisos.'); };
-  onValue(ref(db, 'game/players'), snap => { S.players = keepDrag('players', snap.val()); S.loaded.players = true; playerRoute(); rerender(); }, onErr);
+  onValue(ref(db, 'game/players'), snap => { S.players = keepDrag('players', snap.val()); S.loaded.players = true; playerRoute(); rerender(); syncPairSubs(); renderChat(); }, onErr);
   onValue(ref(db, 'game/enemies'), snap => { S.enemies = keepDrag('enemies', snap.val()); rerender(); }, onErr);
   onValue(ref(db, 'game/online'), snap => { S.online = snap.val() || {}; rerender(); }, onErr);
   onValue(ref(db, 'game/settings'), snap => {
@@ -1382,10 +1452,7 @@ function subscribe(){
   }, onErr);
   onValue(ref(db, 'game/imgs'), snap => { S.imgs = snap.val() || {}; lastPanelSig = ''; rerender(); }, onErr);
   onValue(ref(db, 'game/walls'), snap => { S.walls = snap.val(); if (view) view.render(); }, onErr);
-  // Chat secreto: el DM lee todos los hilos; cada jugador, solo el suyo.
-  const chatErr = err => { console.warn('Chat secreto no disponible:', err?.message || err); S.chatErr = true; renderChat(); };
-  if (ROLE === 'dm') onValue(ref(db, 'chats'), snap => { S.chatErr = false; S.chats = snap.val() || {}; onChatsChanged(); }, chatErr);
-  else onValue(ref(db, `chats/${uid}`), snap => { S.chatErr = false; S.chats = { [uid]: snap.val() || {} }; onChatsChanged(); }, chatErr);
+  subscribeChats();
   onValue(ref(db, 'game/pings'), snap => {
     S.pings = snap.val() || {};
     const ids = Object.keys(S.pings);

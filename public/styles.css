@@ -312,3 +312,13 @@ body.arming .vp{cursor:crosshair}
 .wstat{margin:0;font-size:11px;color:var(--amber);line-height:1.5}
 .wpbody .chips .chip{display:inline-flex;align-items:center;gap:5px}
 .wpbody .jl{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.chead .cn{display:grid;min-width:0}
+.chead .cn small{font-size:9px;color:var(--dim);display:flex;align-items:center;gap:4px;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chead .cn small .ic{width:10px;height:10px}
+.sw.dmav{--c:var(--amber);color:var(--amber)}
+.sw.dmav .ic{width:14px;height:14px}
+.chatbody{display:flex;flex-direction:column;min-height:0;border:1px solid var(--line-b);background:rgba(6,18,30,.5)}
+.chatbody .list{padding:2px 6px;max-height:min(52dvh,420px)}
+.chatbody .chead{padding:6px}
+.pchat .chatbody .msgs{border:0;background:none}
+.pchat .chatbody .chatform{padding:8px;border-top:1px solid var(--line-b)}

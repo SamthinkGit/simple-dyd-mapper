@@ -17,7 +17,7 @@ Mapa en tiempo real para una partida de DyD. El DM coloca enemigos y controla a 
 
 - **Jugadores**: entran por QR, eligen nombre, color y clase, y mueven su ficha.
 - **Enemigos y NPC**: cada ficha que no es de un jugador puede ser *Enemigo* (rojo) o *NPC* (ámbar), y se cambia sobre la marcha con el botón «NPC» de la lista o en su editor. Tienen nombre (el DM decide si los jugadores lo ven) y como icono pueden llevar uno del catálogo o una **imagen propia PNG/JPG** (se recorta en cuadrado y se reduce a 160 px).
-- **Chat secreto jugador ↔ DM**: cada jugador tiene un hilo privado con el DM (botón «DM» arriba). El DM los ve todos en la pestaña *Chat*; cuando llega un mensaje le salta un aviso grande sobre el mapa, con sonido opcional, contador en la pestaña y en el título de la página. El aviso dura «hasta leerlo» o los segundos que se elijan en Ajustes.
+- **Chat secreto entre todos**: cualquier pareja de la mesa puede hablar en privado (jugador ↔ DM y jugador ↔ jugador). Cada conversación solo la leen sus dos participantes; el DM no ve las de jugador a jugador. Los jugadores lo abren con el botón «Chat» o tocando la ficha de otro jugador; el DM, con la pestaña *Chat* o desde el editor de la ficha. Al DM le salta un aviso grande sobre el mapa cuando le escriben, con sonido opcional, contador en la pestaña y en el título de la página; dura «hasta leerlo» o los segundos que se elijan en Ajustes. Los jugadores reciben un aviso breve y un contador.
 - **Alertas configurables** (Ajustes → Alertas): duración de los marcadores, de los avisos breves y del aviso de mensaje secreto.
 - **Visión (experimental)**: Ajustes → Visión. Detecta las paredes del mapa y aclara un poco la zona que ve cada jugador y cada NPC visible (los enemigos no tienen visión). Es solo una ayuda visual: no tapa ni oculta nada. Se puede desactivar, cambiar la intensidad, el alcance y si cada jugador ve la del grupo o solo la suya.
   - *Editar paredes* abre un panel con «Detectar paredes» y parámetros por si falla: color del borde como exterior (y si cuenta también donde no toca el borde), tolerancia, umbral de oscuridad, colores de pared elegidos tocando el mapa, tamaño mínimo de mancha, engordar paredes y nivel de detalle. Además se pueden pintar o quitar paredes a mano.
@@ -40,10 +40,12 @@ Fuera de `/game`, con reglas más estrictas:
 | Ruta | Contenido |
 | --- | --- |
 | `dms/{uid}` | dispositivos que han abierto la vista del DM |
-| `chats/{uid}/m/{id}` | mensajes del chat secreto (from `p` o `dm`, text, at). Solo los leen ese jugador y los dispositivos de `dms` |
-| `chats/{uid}` | name, dmRead, pRead (para los no leídos) |
+| `dmchats/{uidJugador}` | conversación jugador ↔ DM. Solo la leen ese jugador y los dispositivos de `dms` |
+| `pchats/{uidA}_{uidB}` | conversación jugador ↔ jugador (uids ordenados). Solo la leen esos dos; el DM solo puede borrarlas al reiniciar |
 
-El chat queda protegido frente a los demás jugadores, pero, como hasta ahora, cualquiera que abra `/#dm` se convierte en DM.
+Cada conversación tiene `m/{id}` = { by (uid o `dm`), n (nombre), text, at } y `read/{uid o dm}` = hasta cuándo se ha leído.
+
+El chat queda protegido por las reglas, pero, como hasta ahora, cualquiera que abra `/#dm` se convierte en DM (y lee los chats con el DM).
 
 Las posiciones se guardan en unidades de mapa: el ancho siempre es 1000.
 
@@ -61,4 +63,8 @@ netlify deploy --prod --dir public
 
 ## Probar en local sin tocar la partida real
 
-Con los emuladores de Firebase (auth en 9099 y base de datos en 9000) y la web servida en `localhost`, abre `http://localhost:PUERTO/?emu` (jugador) y `http://localhost:PUERTO/?emu#dm` (DM). Con `?emu` la app se conecta a los emuladores en lugar de a la base de datos real.
+Con `?emu` en `localhost` la app usa los emuladores de Firebase en lugar de la base de datos real. Los pasos y la prueba automática están en [`tests/README.md`](tests/README.md).
+
+## Qué queda por hacer
+
+Ver [`PENDIENTE.md`](PENDIENTE.md).
